@@ -44,4 +44,4 @@ t('loghi: set senza logo TCGdex', ()=>{ assert.deepStrictEqual(PP.logoCandidates
 t('loghi: logo EN conservato nel merge IT', ()=>{ const r=PP.mergeSetList([{id:'sv01',name:'Scarlatto',cardCount:{total:1}}],[{id:'sv01',name:'SV',logo:'https://assets.tcgdex.net/en/sv/sv01/logo',cardCount:{total:1}}]); assert.strictEqual(r[0].logoEn,'https://assets.tcgdex.net/en/sv/sv01/logo'); const c=PP.mergeSetCards('sv01',{id:'sv01',cards:[]},{id:'sv01',logo:'L',cards:[]}); assert.strictEqual(c.logoEn,'L'); });
 t('segnaposto riconosciuti', ()=>{ assert(PP.isPlaceholderImg('https://images.pokemontcg.io/a/1.png',640,892)); assert(!PP.isPlaceholderImg('https://images.scrydex.com/pokemon/me6-logo/logo',273,140)); });
 t('Home e loghi: ogni set problematico ha un logo', ()=>{ for (const id of ['miscp','wp','jumbo','sp','ex5.5','exu','xya','mfb','bog','sve','A3a','A3b','B1a','B2a','rc']) assert(PP.logoCandidates({id}).length>0, id); });
-console.log('OK', n, 'test passati (v7)');
+console.log('OK', n, 'test passati (v8)');
