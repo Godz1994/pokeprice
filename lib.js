@@ -169,7 +169,7 @@
   const LOGO_EXTRA = {
     'ex5.5': 'https://images.scrydex.com/pokemon/wb1-logo/logo',
     exu: 'https://assets.tcgdex.net/en/ex/ex10/logo.webp', // la Unown Collection fa parte di Unseen Forces
-    bog: GENERIC_LOGO, miscp: GENERIC_LOGO, sve: GENERIC_LOGO, mfb: GENERIC_LOGO, xya: GENERIC_LOGO, B2a: GENERIC_LOGO,
+    bog: GENERIC_LOGO, miscp: GENERIC_LOGO, sve: GENERIC_LOGO, mfb: GENERIC_LOGO, xya: GENERIC_LOGO, B2a: GENERIC_LOGO, sp: GENERIC_LOGO, jumbo: GENERIC_LOGO, wp: GENERIC_LOGO,
     A3a: 'https://assets.tcgdex.net/en/tcgp/A3a/001/low.webp', A3b: 'https://assets.tcgdex.net/en/tcgp/A3b/001/low.webp', B1a: 'https://assets.tcgdex.net/en/tcgp/B1a/001/low.webp',
   };
   function logoCandidates(set) {
