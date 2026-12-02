@@ -1,4 +1,4 @@
-/* PokéPrice v8 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v9 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
@@ -189,23 +189,14 @@
   }
 
   /* ---------- Home ---------- */
-  const HERO = [ // carte in vetrina (immagini e prezzi da TCGdex)
-    { id: 'swsh7-218', who: 'Rayquaza' }, { id: 'sv08-238', who: 'Pikachu' },
-    { id: 'swsh8-271', who: 'Gengar' }, { id: '30th-157', who: 'Mewtwo' },
-  ];
-  const HERO_IMG = { 'swsh7-218': 'https://assets.tcgdex.net/en/swsh/swsh7/218', 'sv08-238': 'https://assets.tcgdex.net/en/sv/sv08/238',
-    'swsh8-271': 'https://assets.tcgdex.net/en/swsh/swsh8/271', '30th-157': 'https://assets.tcgdex.net/en/me/30th/157' };
   function viewHome() {
-    const my = nav;
     view.innerHTML = `<section class="hero">
         <div class="glow"></div>
-        <div class="arts">${HERO.map((h, i) => `<figure class="art a${i}" data-id="${h.id}"><img src="${HERO_IMG[h.id]}/high.webp" alt="${esc(h.who)}"><figcaption>${esc(h.who)}</figcaption></figure>`).join('')}</div>
+        <img class="scene" src="hero.svg" alt="Rayquaza, Pikachu, Gengar e Mewtwo" width="400" height="260">
         <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
         <p>Prezzi Cardmarket aggiornati ogni giorno, la tua collezione set per set e uno scanner per aggiungere le carte con una foto.</p>
         <div class="cta"><button class="btn" data-go="search">🔍 Cerca una carta</button><button class="btn sec" data-go="scan">📷 Scansiona</button></div>
       </section>
-      <h3 class="sec-t">In vetrina</h3>
-      <div class="show" id="show">${HERO.map((h) => `<div class="sh" data-id="${h.id}"><img src="${HERO_IMG[h.id]}/low.webp" alt="${esc(h.who)}"><b>${esc(h.who)}</b><span class="pz" data-p="${h.id}">…</span></div>`).join('')}</div>
       <h3 class="sec-t">Cosa puoi fare</h3>
       <div class="feats">
         <button data-go="search"><i>🔍</i><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></button>
@@ -215,15 +206,6 @@
       </div>
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale.</div>`;
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
-    view.querySelectorAll('.art, .sh').forEach((el) => (el.onclick = () => openCard(el.dataset.id)));
-    pool(HERO.map((h) => h.id), (id) => getCard(id), 4).then(() => {
-      if (my !== nav || tab !== 'home') return;
-      flushCards();
-      for (const h of HERO) {
-        const el = view.querySelector(`[data-p="${h.id}"]`); const c = cards[h.id]; const cm = c && pickCM(c.cm);
-        if (el) el.innerHTML = cm ? `${fmtEUR(cm.price)} <small class="${pct(cm.price, cm.avg30) >= 0 ? 'up' : 'down'}">${fmtPct(pct(cm.price, cm.avg30))}</small>` : '—';
-      }
-    });
   }
 
   /* ---------- Cerca ---------- */
