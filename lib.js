@@ -155,6 +155,32 @@
   const CEL25CC = { CC001: '2_A', CC002: '4_A', CC003: '15_A', CC004: '73_A', CC005: '8_A', CC006: '15_B', CC007: '15_C', CC008: '24_A', CC009: '20_A', CC010: '66_A',
     CC011: '9_A', CC012: '86_A', CC013: '88_A', CC014: '93_A', CC015: '17_A', CC016: '15_D', CC017: '109_A', CC018: '145_A', CC019: '107_A', CC020: '113_A',
     CC021: '114_A', CC022: '54_A', CC023: '97_A', CC024: '76_A', CC025: '60_A' };
+  /* ---------- loghi dei set: TCGdex, poi inglese, poi pokemontcg.io / Scrydex (verificati a vista) ---------- */
+  const LOGO_PTCG = { basep: 'basep', bog: 'bp', 'tk-ex-latio': 'tk1b', 'tk-ex-latia': 'tk1a', 'tk-ex-p': 'tk2a', 'tk-ex-m': 'tk2b', hgss3: 'hgss3',
+    '2011bw': 'mcd11', '2012bw': 'mcd12', rc: 'bw11', '2014xy': 'mcd14', xy3: 'xy3', '2015xy': 'mcd15', '2016xy': 'mcd16', '2017sm': 'mcd17',
+    'sm3.5': 'sm35', 'sm7.5': 'sm75', '2018sm': 'mcd18', sma: 'sma', '2019sm': 'mcd19', '2021swsh': 'mcd21', 'swsh4.5sv': 'swsh45sv', cel25cc: 'cel25c',
+    swsh9tg: 'swsh9tg', swsh10tg: 'swsh10tg', '2022swsh': 'mcd22', swsh11tg: 'swsh11tg', swsh12tg: 'swsh12tg', 'swsh12.5gg': 'swsh12pt5gg',
+    sve: 'sve', svp: 'svp', sv05: 'sv5' };
+  const LOGO_SCRYDEX = { mep: 'mep', mee: 'mee', '30th': 'me55', '30th-c': 'me55c', me06: 'me6', '2023sv': 'mcd23', '2024sv': 'mcd24',
+    'tk-dp-l': 'tk3a', 'tk-dp-m': 'tk3b', 'tk-hs-r': 'tk4a', 'tk-hs-g': 'tk4b', 'tk-bw-z': 'tk5a', 'tk-bw-e': 'tk5b', 'tk-xy-sy': 'tk6a', 'tk-xy-n': 'tk6b',
+    'tk-xy-b': 'tk7a', 'tk-xy-w': 'tk7b', 'tk-xy-latio': 'tk8a', 'tk-xy-latia': 'tk8b', 'tk-xy-su': 'tk9a', 'tk-xy-p': 'tk9b', 'tk-sm-l': 'tk10a', 'tk-sm-r': 'tk10b' };
+  function logoCandidates(set) {
+    const out = []; const add = (u) => { if (u && !out.includes(u)) out.push(u); };
+    if (!set) return out;
+    if (typeof set.logo === 'string' && set.logo) add(set.logo + '.webp');
+    if (typeof set.logoEn === 'string' && set.logoEn) add(set.logoEn + '.webp');
+    if (LOGO_PTCG[set.id]) add(`https://images.pokemontcg.io/${LOGO_PTCG[set.id]}/logo.png`);
+    if (LOGO_SCRYDEX[set.id]) add(`https://images.scrydex.com/pokemon/${LOGO_SCRYDEX[set.id]}-logo/logo`);
+    return out;
+  }
+  // Immagini "segnaposto" che alcuni server restituiscono al posto di un errore: vanno trattate come mancanti
+  function isPlaceholderImg(url, w, h) {
+    url = String(url || '');
+    if (url.includes('images.pokemontcg.io') && w === 640 && h === 892) return true;
+    if (url.includes('images.scrydex.com') && w === 273 && h === 140) return true;
+    return false;
+  }
+
   // Promo che esistono (Limitless) ma mancano in TCGdex
   const EXTRA_CARDS = {
     mep: [['111', 'Masquerain'], ['112', 'Magmortar'], ['113', 'Enamorus'], ['114', 'Kommo-o'], ['115', 'Spritzee'], ['116', 'Seel'], ['117', 'Kyogre']],
@@ -190,7 +216,9 @@
       const m = byId.get(e.id);
       if (!m) { out.push({ ...e, onlyEn: true }); continue; }
       const mt = (m.cardCount && m.cardCount.total) || 0, et = (e.cardCount && e.cardCount.total) || 0;
-      out.push(et > mt ? { ...m, cardCount: { ...(m.cardCount || {}), total: et } } : m);
+      const r = et > mt ? { ...m, cardCount: { ...(m.cardCount || {}), total: et } } : { ...m };
+      if (e.logo && e.logo !== m.logo) r.logoEn = e.logo;
+      out.push(r);
       byId.delete(e.id);
     }
     for (const m of byId.values()) out.push(m);
@@ -211,7 +239,9 @@
     for (const c of extraCards(setId)) if (!have.has(c.id)) { add.push(c); have.add(c.id); }
     const cards = base.concat(add);
     if (add.length) cards.sort((a, b) => cmpLocal(a.localId, b.localId));
-    return { ...(main || en || { id: setId, name: setId }), cards };
+    const r = { ...(main || en || { id: setId, name: setId }), cards };
+    if (main && en && en.logo && en.logo !== main.logo) r.logoEn = en.logo;
+    return r;
   }
 
   /* ---------- immagini: TCGdex, poi altra lingua, poi pokemontcg.io ---------- */
@@ -363,6 +393,7 @@
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, imgCandidates,
     LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
+    LOGO_PTCG, LOGO_SCRYDEX, logoCandidates, isPlaceholderImg,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;

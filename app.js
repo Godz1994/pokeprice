@@ -1,9 +1,9 @@
-/* PokéPrice v5 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v6 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -123,7 +123,9 @@
   function nextImg(el) {
     const rest = el.dataset.alt ? el.dataset.alt.split('|') : [];
     if (rest.length) { el.dataset.alt = rest.slice(1).join('|'); el.src = rest[0]; return; }
-    const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = el.alt || 'Immagine non disponibile';
+    const ph = document.createElement('div');
+    ph.className = el.hasAttribute('data-logo') ? 'lph ' + el.className : 'ph';
+    ph.textContent = el.alt || 'Immagine non disponibile';
     el.replaceWith(ph);
   }
   document.addEventListener('error', (e) => {
@@ -133,9 +135,15 @@
   // pokemontcg.io per le carte che non ha risponde con un'immagine generica 640x892: va trattata come mancante
   document.addEventListener('load', (e) => {
     const el = e.target;
-    if (el instanceof HTMLImageElement && el.hasAttribute('data-alt') && el.src.includes('images.pokemontcg.io')
-      && el.naturalWidth === 640 && el.naturalHeight === 892) nextImg(el);
+    if (el instanceof HTMLImageElement && el.hasAttribute('data-alt') && isPlaceholderImg(el.src, el.naturalWidth, el.naturalHeight)) nextImg(el);
   }, true);
+  // Logo del set con riserve; se non c'è nessun logo resta la sigla del set
+  const logo = (s, cls) => {
+    const u = logoCandidates(s);
+    const ph = `<div class="lph ${cls || ''}">${esc(String(s.id || '').toUpperCase())}</div>`;
+    if (!u.length) return ph;
+    return `<img loading="lazy" data-logo class="${cls || ''}" src="${esc(u[0])}" data-alt="${esc(u.slice(1).join('|'))}" alt="${esc(String(s.id || '').toUpperCase())}">`;
+  };
   const condTag = (e) => `<span class="cond c-${condOf(e)}" title="${esc(condLabel(condOf(e)))}">${condOf(e)}</span>`;
   async function pool(ids, worker, n = 8, tick) {
     const q = ids.slice(); let done = 0, fail = 0;
@@ -229,7 +237,7 @@
         });
         $('#sl').innerHTML = L.length ? L.map((s) => {
           const o = own[s.id] || 0, t = (s.cardCount && s.cardCount.total) || 0;
-          return `<div class="set" data-id="${esc(s.id)}">${s.logo ? `<img loading="lazy" src="${esc(s.logo)}.webp" alt="">` : '<div style="width:56px;text-align:center" class="muted small">—</div>'}<div class="t"><b>${esc(s.name)}</b><span class="muted small">${esc(s.id)} · ${t} carte${s.onlyEn ? ' · solo in inglese' : ''}</span>${o ? `<div class="bar"><i style="width:${completion(o, t)}%"></i></div>` : ''}</div>${o ? `<span class="pill">${o}/${t}</span>` : ''}</div>`;
+          return `<div class="set" data-id="${esc(s.id)}">${logo(s)}<div class="t"><b>${esc(s.name)}</b><span class="muted small">${esc(s.id)} · ${t} carte${s.onlyEn ? ' · solo in inglese' : ''}</span>${o ? `<div class="bar"><i style="width:${completion(o, t)}%"></i></div>` : ''}</div>${o ? `<span class="pill">${o}/${t}</span>` : ''}</div>`;
         }).join('') : '<div class="empty">Nessun set trovato.</div>';
       };
       draw();
@@ -250,7 +258,7 @@
       const list = s.cards || [];
       S = { set: s, list, map: new Map(list.map((c) => [c.id, c])), mode: store.get('pp_mode', 'check'), filter: 'all', sort: 'num', busy: false };
       view.innerHTML = `<button class="btn sec small" id="back">← Set</button>
-        <div class="summary" style="margin-top:10px"><div style="display:flex;gap:12px;align-items:center">${s.logo ? `<img src="${esc(s.logo)}.webp" alt="" style="width:80px;height:48px;object-fit:contain">` : ''}<div><b>${esc(s.name)}</b><div class="muted small">${esc(s.id)}${s.serie && s.serie.name ? ' · ' + esc(s.serie.name) : ''}${s.releaseDate ? ' · ' + esc(s.releaseDate) : ''}</div></div></div><div id="st" style="margin-top:8px"></div></div>
+        <div class="summary" style="margin-top:10px"><div style="display:flex;gap:12px;align-items:center">${logo(s, 'big')}<div><b>${esc(s.name)}</b><div class="muted small">${esc(s.id)}${s.serie && s.serie.name ? ' · ' + esc(s.serie.name) : ''}${s.releaseDate ? ' · ' + esc(s.releaseDate) : ''}</div></div></div><div id="st" style="margin-top:8px"></div></div>
         <div class="seg" id="modeSeg"><button data-m="check">✓ Spunta carte</button><button data-m="info">ⓘ Apri dettagli</button></div>
         <div class="seg" id="filtSeg"><button data-f="all">Tutte</button><button data-f="missing">Mancanti</button><button data-f="owned">Possedute</button></div>
         <div class="tools"><select id="sortSel" aria-label="Ordina"><option value="num">Ordina: numero</option><option value="price">Ordina: prezzo ↓</option></select>
