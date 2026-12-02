@@ -1,0 +1,15 @@
+const assert = require('assert');
+const PP = require(process.argv[2] || '../lib.js');
+let n=0; const t=(name,f)=>{f();n++;};
+t('parseCollector', ()=>{ const r=PP.parseCollector('Pikachu\n025/165'); assert(r && PP.numPart(r.num)==='25' && PP.numPart(r.total)==='165', JSON.stringify(r)); });
+t('promo', ()=>{ const r=PP.parseCollector('SWSH001'); assert(r && r.kind==='promo', JSON.stringify(r)); });
+t('OCR O->0', ()=>{ const r=PP.parseCollector('O25/l65'); assert(r, 'nullo'); });
+t('completion', ()=>{ assert.strictEqual(PP.completion(1,4),25); assert.strictEqual(PP.completion(0,0),0); });
+t('pct', ()=>{ assert.strictEqual(PP.pct(110,100),10); assert.strictEqual(PP.pct(1,0),null); });
+t('pickCM', ()=>{ const r=PP.pickCM({avg:2,trend:3,low:1,avg30:2.5}); assert(r); });
+t('backup roundtrip', ()=>{ const st={coll:{'sv1-1':{qty:2}},wish:{}}; const code=PP.toCode(st); const b=PP.parseBackup(code); assert(b); });
+t('sameNum', ()=>{ assert(PP.sameNum('025','25')); });
+t('parseQuery', ()=>{ const q=PP.parseQuery('Pikachu 025'); assert(q); });
+t('fmtEUR', ()=>{ assert(/€/.test(PP.fmtEUR(1.5))); });
+t('guessName', ()=>{ assert.strictEqual(PP.guessName('Basic\nCharizard ex'),'Charizard ex'); });
+console.log('OK', n, 'test passati');
