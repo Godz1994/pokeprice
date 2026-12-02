@@ -1,4 +1,4 @@
-/* PokéPrice v6 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v7 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
@@ -15,7 +15,7 @@
   };
 
   let lang = store.get('pp_lang', 'en');
-  let tab = 'search';
+  let tab = 'home';
   let coll = store.get('pp_coll', {});      // id -> {qty, name, image, setName}
   let wish = store.get('pp_wish', {});      // id -> {name, image, setName}
   let hist = store.get('pp_hist', {});      // YYYY-MM-DD -> valore totale
@@ -184,8 +184,50 @@
   function setTab(t) {
     tab = t; nav++;
     document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
-    ({ search: viewSearch, sets: viewSets, scan: viewScan, coll: viewColl })[t]();
+    ({ home: viewHome, search: viewSearch, sets: viewSets, scan: viewScan, coll: viewColl })[t]();
     window.scrollTo(0, 0);
+  }
+
+  /* ---------- Home ---------- */
+  const HERO = [ // carte in vetrina (immagini e prezzi da TCGdex)
+    { id: 'swsh7-218', who: 'Rayquaza' }, { id: 'sv08-238', who: 'Pikachu' },
+    { id: 'swsh8-271', who: 'Gengar' }, { id: '30th-157', who: 'Mewtwo' },
+  ];
+  const HERO_IMG = { 'swsh7-218': 'https://assets.tcgdex.net/en/swsh/swsh7/218', 'sv08-238': 'https://assets.tcgdex.net/en/sv/sv08/238',
+    'swsh8-271': 'https://assets.tcgdex.net/en/swsh/swsh8/271', '30th-157': 'https://assets.tcgdex.net/en/me/30th/157' };
+  function viewHome() {
+    const my = nav;
+    const t = totalValue(coll, cards), nColl = Object.keys(coll).length, own = ownedBySet(coll);
+    const nSets = Object.keys(own).length;
+    view.innerHTML = `<section class="hero">
+        <div class="glow"></div>
+        <div class="fan">${HERO.map((h, i) => `<img class="f${i}" src="${HERO_IMG[h.id]}/high.webp" alt="${esc(h.who)}" data-id="${h.id}">`).join('')}</div>
+        <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
+        <p>Prezzi Cardmarket aggiornati ogni giorno, la tua collezione set per set e uno scanner per aggiungere le carte con una foto.</p>
+        <div class="cta"><button class="btn" data-go="search">🔍 Cerca una carta</button><button class="btn sec" data-go="scan">📷 Scansiona</button></div>
+      </section>
+      ${nColl ? `<div class="kpis"><div><b>${fmtEUR(t.total)}</b><span>valore stimato</span></div><div><b>${t.copies}</b><span>carte</span></div><div><b>${nSets}</b><span>set iniziati</span></div></div>`
+        : `<div class="kpis"><div><b>200+</b><span>set e promo</span></div><div><b>€</b><span>prezzi Cardmarket</span></div><div><b>0 €</b><span>gratis, senza account</span></div></div>`}
+      <h3 class="sec-t">In vetrina</h3>
+      <div class="show" id="show">${HERO.map((h) => `<div class="sh" data-id="${h.id}"><img src="${HERO_IMG[h.id]}/low.webp" alt="${esc(h.who)}"><b>${esc(h.who)}</b><span class="pz" data-p="${h.id}">…</span></div>`).join('')}</div>
+      <h3 class="sec-t">Cosa puoi fare</h3>
+      <div class="feats">
+        <button data-go="search"><i>🔍</i><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></button>
+        <button data-go="sets"><i>📚</i><b>Set</b><span>Spunta le carte e scopri cosa ti manca</span></button>
+        <button data-go="scan"><i>📷</i><b>Scanner</b><span>Fotografa la carta e aggiungila</span></button>
+        <button data-go="coll"><i>💼</i><b>Collezione</b><span>Valore, desideri e backup</span></button>
+      </div>
+      <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale.</div>`;
+    view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+    view.querySelectorAll('.fan img, .sh').forEach((el) => (el.onclick = () => openCard(el.dataset.id)));
+    pool(HERO.map((h) => h.id), (id) => getCard(id), 4).then(() => {
+      if (my !== nav || tab !== 'home') return;
+      flushCards();
+      for (const h of HERO) {
+        const el = view.querySelector(`[data-p="${h.id}"]`); const c = cards[h.id]; const cm = c && pickCM(c.cm);
+        if (el) el.innerHTML = cm ? `${fmtEUR(cm.price)} <small class="${pct(cm.price, cm.avg30) >= 0 ? 'up' : 'down'}">${fmtPct(pct(cm.price, cm.avg30))}</small>` : '—';
+      }
+    });
   }
 
   /* ---------- Cerca ---------- */
@@ -218,7 +260,8 @@
     view.innerHTML = `<div id="sumsets"></div><input class="filter" id="sfilter" placeholder="Filtra i set (es. Promo, 151, Base, McDonald)"><div class="seg" id="sseg"><button data-f="all">Tutti</button><button data-f="going">In corso</button><button data-f="done">Completi</button><button data-f="none">Non iniziati</button></div><div id="sl" class="sets"><div class="empty">Carico i set…</div></div>`;
     const my = nav;
     try {
-      const sets = (await getSets()).slice().reverse();
+      // i set vuoti in TCGdex (0 carte) non servono: si nascondono
+      const sets = (await getSets()).filter((x) => !(x.cardCount && x.cardCount.total === 0)).reverse();
       if (my !== nav) return;
       const draw = () => {
         const own = ownedBySet(coll);
@@ -681,7 +724,7 @@
   document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   $('#lang').value = lang;
   $('#lang').onchange = (e) => { lang = e.target.value; store.set('pp_lang', lang); mem.clear(); setTab(tab); };
-  setTab('search');
+  setTab('home');
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

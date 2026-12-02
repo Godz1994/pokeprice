@@ -164,6 +164,14 @@
   const LOGO_SCRYDEX = { mep: 'mep', mee: 'mee', '30th': 'me55', '30th-c': 'me55c', me06: 'me6', '2023sv': 'mcd23', '2024sv': 'mcd24',
     'tk-dp-l': 'tk3a', 'tk-dp-m': 'tk3b', 'tk-hs-r': 'tk4a', 'tk-hs-g': 'tk4b', 'tk-bw-z': 'tk5a', 'tk-bw-e': 'tk5b', 'tk-xy-sy': 'tk6a', 'tk-xy-n': 'tk6b',
     'tk-xy-b': 'tk7a', 'tk-xy-w': 'tk7b', 'tk-xy-latio': 'tk8a', 'tk-xy-latia': 'tk8b', 'tk-xy-su': 'tk9a', 'tk-xy-p': 'tk9b', 'tk-sm-l': 'tk10a', 'tk-sm-r': 'tk10b' };
+  // Set senza logo proprio: logo ufficiale più vicino (verificato a vista)
+  const GENERIC_LOGO = 'https://images.scrydex.com/pokemon/miscp-logo/logo'; // logo "Pokémon Trading Card Game"
+  const LOGO_EXTRA = {
+    'ex5.5': 'https://images.scrydex.com/pokemon/wb1-logo/logo',
+    exu: 'https://assets.tcgdex.net/en/ex/ex10/logo.webp', // la Unown Collection fa parte di Unseen Forces
+    bog: GENERIC_LOGO, miscp: GENERIC_LOGO, sve: GENERIC_LOGO, mfb: GENERIC_LOGO, xya: GENERIC_LOGO, B2a: GENERIC_LOGO,
+    A3a: 'https://assets.tcgdex.net/en/tcgp/A3a/001/low.webp', A3b: 'https://assets.tcgdex.net/en/tcgp/A3b/001/low.webp', B1a: 'https://assets.tcgdex.net/en/tcgp/B1a/001/low.webp',
+  };
   function logoCandidates(set) {
     const out = []; const add = (u) => { if (u && !out.includes(u)) out.push(u); };
     if (!set) return out;
@@ -171,6 +179,7 @@
     if (typeof set.logoEn === 'string' && set.logoEn) add(set.logoEn + '.webp');
     if (LOGO_PTCG[set.id]) add(`https://images.pokemontcg.io/${LOGO_PTCG[set.id]}/logo.png`);
     if (LOGO_SCRYDEX[set.id]) add(`https://images.scrydex.com/pokemon/${LOGO_SCRYDEX[set.id]}-logo/logo`);
+    if (LOGO_EXTRA[set.id]) add(LOGO_EXTRA[set.id]);
     return out;
   }
   // Immagini "segnaposto" che alcuni server restituiscono al posto di un errore: vanno trattate come mancanti
@@ -392,7 +401,7 @@
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, imgCandidates,
     LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
-    LOGO_PTCG, LOGO_SCRYDEX, logoCandidates, isPlaceholderImg,
+    LOGO_PTCG, LOGO_SCRYDEX, LOGO_EXTRA, logoCandidates, isPlaceholderImg,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;
