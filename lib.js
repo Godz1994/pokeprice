@@ -162,7 +162,7 @@
       const norm = set.replace(/^([a-z]+)0(\d)/, '$1$2');
       const pt = [norm.replace('.5', 'pt5'), norm.replace('.5', '5')];
       const sets = !norm.includes('.5') ? [norm] : /^sv\d/.test(norm) ? pt : pt.reverse();
-      const nums = [num.replace(/^0+(?=\d)/, ''), num].filter((v, i, a) => a.indexOf(v) === i);
+      const nums = [num.replace(/^0+(?=\d)/, ''), num, num.replace(/^([A-Za-z]+)0+(?=\d)/, '$1')].filter((v, i, a) => a.indexOf(v) === i);
       for (const st of sets) for (const n of nums) add(`https://images.pokemontcg.io/${encodeURIComponent(st)}/${encodeURIComponent(n)}${hi ? '_hires' : ''}.png`);
     }
     return out;

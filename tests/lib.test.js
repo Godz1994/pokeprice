@@ -22,4 +22,5 @@ t('img: IT ripiega su EN', ()=>{ const u=PP.imgCandidates({id:'tk-xy-n-10',image
 t('img: senza immagine usa pokemontcg.io', ()=>{ assert.deepStrictEqual(PP.imgCandidates({id:'sm7.5-1'},'low'),['https://images.pokemontcg.io/sm75/1.png','https://images.pokemontcg.io/sm7pt5/1.png']); assert.strictEqual(PP.imgCandidates({id:'swsh4.5sv-SV001'},'high')[0],'https://images.pokemontcg.io/swsh45sv/SV001_hires.png'); });
 t('img: id strano', ()=>{ assert.deepStrictEqual(PP.imgCandidates({},'low'),[]); assert.deepStrictEqual(PP.imgCandidates(null,'low'),[]); });
 t('img: kit allenatore prova altre lingue', ()=>{ const u=PP.imgCandidates({id:'tk-xy-n-1'},'low'); assert(u.includes('https://assets.tcgdex.net/it/tk/tk-xy-n/1/low.webp')); });
-console.log('OK', n, 'test passati (v4, kit)');
+t('img: prefisso con zeri (H06 -> H6)', ()=>{ assert(PP.imgCandidates({id:'ecard2-H06'},'low').includes('https://images.pokemontcg.io/ecard2/H6.png')); });
+console.log('OK', n, 'test passati');
