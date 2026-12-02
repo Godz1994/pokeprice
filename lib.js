@@ -156,11 +156,11 @@
     CC011: '9_A', CC012: '86_A', CC013: '88_A', CC014: '93_A', CC015: '17_A', CC016: '15_D', CC017: '109_A', CC018: '145_A', CC019: '107_A', CC020: '113_A',
     CC021: '114_A', CC022: '54_A', CC023: '97_A', CC024: '76_A', CC025: '60_A' };
   /* ---------- loghi dei set: TCGdex, poi inglese, poi pokemontcg.io / Scrydex (verificati a vista) ---------- */
-  const LOGO_PTCG = { basep: 'basep', bog: 'bp', 'tk-ex-latio': 'tk1b', 'tk-ex-latia': 'tk1a', 'tk-ex-p': 'tk2a', 'tk-ex-m': 'tk2b', hgss3: 'hgss3',
+  const LOGO_PTCG = { basep: 'basep', 'tk-ex-latio': 'tk1b', 'tk-ex-latia': 'tk1a', 'tk-ex-p': 'tk2a', 'tk-ex-m': 'tk2b', hgss3: 'hgss3',
     '2011bw': 'mcd11', '2012bw': 'mcd12', rc: 'bw11', '2014xy': 'mcd14', xy3: 'xy3', '2015xy': 'mcd15', '2016xy': 'mcd16', '2017sm': 'mcd17',
     'sm3.5': 'sm35', 'sm7.5': 'sm75', '2018sm': 'mcd18', sma: 'sma', '2019sm': 'mcd19', '2021swsh': 'mcd21', 'swsh4.5sv': 'swsh45sv', cel25cc: 'cel25c',
     swsh9tg: 'swsh9tg', swsh10tg: 'swsh10tg', '2022swsh': 'mcd22', swsh11tg: 'swsh11tg', swsh12tg: 'swsh12tg', 'swsh12.5gg': 'swsh12pt5gg',
-    sve: 'sve', svp: 'svp', sv05: 'sv5' };
+    svp: 'svp', sv05: 'sv5' };
   const LOGO_SCRYDEX = { mep: 'mep', mee: 'mee', '30th': 'me55', '30th-c': 'me55c', me06: 'me6', '2023sv': 'mcd23', '2024sv': 'mcd24',
     'tk-dp-l': 'tk3a', 'tk-dp-m': 'tk3b', 'tk-hs-r': 'tk4a', 'tk-hs-g': 'tk4b', 'tk-bw-z': 'tk5a', 'tk-bw-e': 'tk5b', 'tk-xy-sy': 'tk6a', 'tk-xy-n': 'tk6b',
     'tk-xy-b': 'tk7a', 'tk-xy-w': 'tk7b', 'tk-xy-latio': 'tk8a', 'tk-xy-latia': 'tk8b', 'tk-xy-su': 'tk9a', 'tk-xy-p': 'tk9b', 'tk-sm-l': 'tk10a', 'tk-sm-r': 'tk10b' };
@@ -177,7 +177,6 @@
   function isPlaceholderImg(url, w, h) {
     url = String(url || '');
     if (url.includes('images.pokemontcg.io') && w === 640 && h === 892) return true;
-    if (url.includes('images.scrydex.com') && w === 273 && h === 140) return true;
     return false;
   }
 
