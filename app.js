@@ -1,9 +1,9 @@
-/* PokéPrice v4 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v5 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, imgCandidates } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -55,11 +55,24 @@
     mem.set(key, j);
     return j;
   }
+  // In italiano si completa con i set e le carte che esistono solo in inglese
+  async function getSets() {
+    if (lang === 'en') return P.withExtraCounts(await jget('/sets'));
+    const [m, e] = await Promise.all([jget('/sets').catch(() => []), jget('/sets', 'en').catch(() => [])]);
+    if (!m.length && !e.length) throw new Error('Nessuna risposta da TCGdex');
+    return mergeSetList(m, e);
+  }
+  async function getSet(id) {
+    const p = '/sets/' + encodeURIComponent(id);
+    const [m, e] = await Promise.all([jget(p).catch(() => null), lang === 'en' ? null : jget(p, 'en').catch(() => null)]);
+    if (!m && !e) throw new Error('Set non trovato');
+    return mergeSetCards(id, m, e);
+  }
   function slim(c) {
     const cm = c.pricing && c.pricing.cardmarket;
     if (cm) delete cm.idProduct;
     return {
-      id: c.id, name: c.name, image: c.image || null, localId: c.localId,
+      id: c.id, name: c.name, image: c.image || null, localId: c.localId, extra: !!c.extra,
       setId: c.set && c.set.id, setName: c.set && c.set.name, setTotal: c.set && c.set.cardCount && c.set.cardCount.official,
       rarity: c.rarity || null, variants: c.variants || null,
       cm: cm || null, tp: (c.pricing && c.pricing.tcgplayer) || null, t: Date.now(),
@@ -87,7 +100,15 @@
     if (c && !force && Date.now() - c.t < TTL) return c;
     let j;
     try { j = await jget('/cards/' + encodeURIComponent(id)); }
-    catch (e) { if (lang !== 'en') j = await jget('/cards/' + encodeURIComponent(id), 'en'); else throw e; }
+    catch (e) {
+      try { if (lang !== 'en') j = await jget('/cards/' + encodeURIComponent(id), 'en'); else throw e; }
+      catch (e2) { // promo aggiunta a mano (assente in TCGdex): niente prezzi
+        const x = extraCard(id); if (!x) throw e2;
+        const k = id.lastIndexOf('-'), sid = id.slice(0, k);
+        const s = await getSet(sid).catch(() => null);
+        j = { ...x, set: { id: sid, name: s ? s.name : sid } };
+      }
+    }
     cards[id] = slim(j);
     mem.delete(lang + '/cards/' + encodeURIComponent(id)); // la cache persistente basta, non tenere 2 copie
     saveCards();
@@ -95,7 +116,7 @@
   }
   // Immagine con riserve: se un indirizzo non carica si passa al successivo, poi al segnaposto col nome.
   const img = (c, q = 'low', id) => {
-    const u = imgCandidates({ ...c, id: c.id || id }, q);
+    const u = imgCandidates({ ...c, id: c.id || id }, q, lang);
     if (!u.length) return `<div class="ph">${esc(c.name || '')}</div>`;
     return `<img loading="lazy" src="${esc(u[0])}" data-alt="${esc(u.slice(1).join('|'))}" alt="${esc(c.name || '')}">`;
   };
@@ -189,7 +210,7 @@
     view.innerHTML = `<div id="sumsets"></div><input class="filter" id="sfilter" placeholder="Filtra i set (es. Promo, 151, Base, McDonald)"><div class="seg" id="sseg"><button data-f="all">Tutti</button><button data-f="going">In corso</button><button data-f="done">Completi</button><button data-f="none">Non iniziati</button></div><div id="sl" class="sets"><div class="empty">Carico i set…</div></div>`;
     const my = nav;
     try {
-      const sets = (await jget('/sets')).slice().reverse();
+      const sets = (await getSets()).slice().reverse();
       if (my !== nav) return;
       const draw = () => {
         const own = ownedBySet(coll);
@@ -208,7 +229,7 @@
         });
         $('#sl').innerHTML = L.length ? L.map((s) => {
           const o = own[s.id] || 0, t = (s.cardCount && s.cardCount.total) || 0;
-          return `<div class="set" data-id="${esc(s.id)}">${s.logo ? `<img loading="lazy" src="${esc(s.logo)}.webp" alt="">` : '<div style="width:56px;text-align:center" class="muted small">—</div>'}<div class="t"><b>${esc(s.name)}</b><span class="muted small">${esc(s.id)} · ${t} carte</span>${o ? `<div class="bar"><i style="width:${completion(o, t)}%"></i></div>` : ''}</div>${o ? `<span class="pill">${o}/${t}</span>` : ''}</div>`;
+          return `<div class="set" data-id="${esc(s.id)}">${s.logo ? `<img loading="lazy" src="${esc(s.logo)}.webp" alt="">` : '<div style="width:56px;text-align:center" class="muted small">—</div>'}<div class="t"><b>${esc(s.name)}</b><span class="muted small">${esc(s.id)} · ${t} carte${s.onlyEn ? ' · solo in inglese' : ''}</span>${o ? `<div class="bar"><i style="width:${completion(o, t)}%"></i></div>` : ''}</div>${o ? `<span class="pill">${o}/${t}</span>` : ''}</div>`;
         }).join('') : '<div class="empty">Nessun set trovato.</div>';
       };
       draw();
@@ -224,7 +245,7 @@
     view.innerHTML = '<div class="empty">Carico il set…</div>';
     const my = ++nav;
     try {
-      const s = await jget('/sets/' + encodeURIComponent(id));
+      const s = await getSet(id);
       if (my !== nav) return;
       const list = s.cards || [];
       S = { set: s, list, map: new Map(list.map((c) => [c.id, c])), mode: store.get('pp_mode', 'check'), filter: 'all', sort: 'num', busy: false };
@@ -279,7 +300,7 @@
   }
   function setTile(c) {
     const q = coll[c.id] ? coll[c.id].qty : 0, p = priceOf(c.id);
-    return `<div class="card ${q ? 'own' : 'miss'}" data-id="${esc(c.id)}">${q ? `<span class="badge">✓${q > 1 ? ' ×' + q : ''}</span>` : ''}<button class="info" data-info aria-label="Dettagli">ⓘ</button>${img(c)}<div class="n">${esc(c.name)}</div><div class="s">#${esc(c.localId)}${p !== null ? ' · ' + fmtEUR(p) : ''}${q ? ' ' + condTag(coll[c.id]) : ''}</div></div>`;
+    return `<div class="card ${q ? 'own' : 'miss'}" data-id="${esc(c.id)}">${q ? `<span class="badge">✓${q > 1 ? ' ×' + q : ''}</span>` : ''}<button class="info" data-info aria-label="Dettagli">ⓘ</button>${img(c)}<div class="n">${esc(c.name)}</div><div class="s">#${esc(printedNum(c))}${c.onlyEn ? ' <span class="tag">EN</span>' : ''}${c.extra ? ' <span class="tag">nuova</span>' : ''}${p !== null ? ' · ' + fmtEUR(p) : ''}${q ? ' ' + condTag(coll[c.id]) : ''}</div></div>`;
   }
   function drawGrid() {
     let L = S.list;
@@ -444,11 +465,11 @@
       const have = c.variants ? Object.entries(c.variants).filter(([, v]) => v === true).map(([k]) => VAR_LABEL[k] || k) : [];
       openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>
         <div class="top">${img(c, 'high')}<div style="flex:1;min-width:0"><b style="font-size:18px">${esc(c.name)}</b>
-          <div class="muted small">${esc(c.setName || '')} · #${esc(c.localId)}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.rarity ? ' · ' + esc(c.rarity) : ''}</div>
+          <div class="muted small">${esc(c.setName || '')} · #${esc(printedNum(c))}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.rarity ? ' · ' + esc(c.rarity) : ''}</div>
           ${have.length ? `<div class="chips">${have.map((v) => `<span class="chip">${esc(v)}</span>`).join('')}</div>` : ''}
           ${cm ? `<div class="muted small">Prezzo Cardmarket</div><div class="price">${fmtEUR(cm.price)} <span id="ptag">${q ? condTag(coll[id]) : ''}</span></div><div class="muted small">Tendenza${cm.holo ? ' (holo)' : ''} · tutte le condizioni</div>
             <div class="chips"><span class="chip">vs 7g ${chg(d7)}</span><span class="chip">vs 30g ${chg(d30)}</span></div>${spark(sp, 200, 50)}<div class="muted small">30g → 7g → 1g → oggi</div>`
-            : '<div class="muted" style="margin-top:10px">Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).</div>'}</div></div>
+            : `<div class="muted" style="margin-top:10px">${c.extra ? 'Promo non ancora presente nella fonte dei prezzi (TCGdex): controlla il prezzo su Cardmarket.' : 'Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).'}</div>`}</div></div>
         ${vars.length ? `<table class="tbl"><tr><th></th><th>Trend</th><th>Min</th><th>7g</th><th>30g</th></tr>${vars.map((v) => `<tr><td>${esc(v.label)}</td><td>${fmtEUR(v.trend)}</td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg7)}</td><td>${fmtEUR(v.avg30)}</td></tr>`).join('')}</table><div class="muted small">Aggiornato: ${esc(String(cm && cm.updated || '—').slice(0, 10))}</div>` : ''}
         ${tp ? `<div class="muted small" style="margin-top:8px">TCGplayer (USD, ${esc(String(tp.updated || '').slice(0, 10))})</div><div class="chips">${tp.items.map((i) => `<span class="chip">${esc(i.variant)}: ${fmtUSD(i.market)}</span>`).join('')}</div>` : ''}
         <div class="qty"><button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>
@@ -456,7 +477,7 @@
         <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione della tua copia</span>
           <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
           <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
-        <a class="small" target="_blank" rel="noopener" href="https://www.cardmarket.com/it/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name + ' ' + c.localId)}">Apri su Cardmarket ↗</a>
+        <a class="small" target="_blank" rel="noopener" href="https://www.cardmarket.com/it/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name + ' ' + printedNum(c))}">Apri su Cardmarket ↗</a>
         <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. Non sono offerte in tempo reale.</div>`);
       $('#cx').onclick = closeSheet;
       const setQ = (n) => {
@@ -538,15 +559,15 @@
   async function lookupCard({ info, name, text }) {
     let cands = [];
     if (info && info.kind === 'num' && !info.prefix) {
-      const sets = await jget('/sets');
+      const sets = await getSets();
       for (const st of sets.filter((x) => x.cardCount && x.cardCount.official === +info.total)) {
-        const full = await jget('/sets/' + encodeURIComponent(st.id));
+        const full = await getSet(st.id);
         const hit = (full.cards || []).find((c) => sameNum(c.localId, info.num));
         if (hit) cands.push({ ...hit, setName: full.name, setId: st.id });
       }
     } else if (info && info.kind === 'promo' && PROMO_SET[info.prefix]) {
       const sid = PROMO_SET[info.prefix];
-      const full = await jget('/sets/' + sid).catch(() => null);
+      const full = await getSet(sid).catch(() => null);
       const hit = full && (full.cards || []).find((c) => numPart(c.localId) === numPart(info.num));
       if (hit) cands.push({ ...hit, setName: full.name, setId: sid });
     }

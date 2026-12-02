@@ -143,9 +143,75 @@
   const condOf = (e) => (e && COND_IDS.includes(e.cond) ? e.cond : DEFAULT_COND);
   const condLabel = (id) => (CONDITIONS.find((c) => c.id === id) || CONDITIONS[1]).label;
 
+  /* ---------- promo: dati verificati il 02/12/2026 confrontando TCGdex con Limitless TCG ---------- */
+  // Set TCGdex -> codice Limitless (immagini ufficiali per set promo ed energie)
+  const LIMITLESS = { hgssp: 'HSP', bwp: 'BWP', xyp: 'XYP', smp: 'SMP', swshp: 'SP', svp: 'SVP', mep: 'MEP', sve: 'SVE', mee: 'MEE', '30th': '30C', '30th-c': '30C' };
+  // 30th Classic Collection: TCGdex numera 001-030, la carta stampata dice CC1-CC30
+  const CC30 = { '001': 'CC2', '002': 'CC8', '003': 'CC11', '004': 'CC20', '005': 'CC3', '006': 'CC9', '007': 'CC5', '008': 'CC25', '009': 'CC22', '010': 'CC13',
+    '011': 'CC14', '012': 'CC27', '013': 'CC24', '014': 'CC1', '015': 'CC4', '016': 'CC19', '017': 'CC23', '018': 'CC15', '019': 'CC16', '020': 'CC17',
+    '021': 'CC18', '022': 'CC12', '023': 'CC21', '024': 'CC6', '025': 'CC10', '026': 'CC28', '027': 'CC29', '028': 'CC26', '029': 'CC7', '030': 'CC30' };
+  // Promo che esistono (Limitless) ma mancano in TCGdex
+  const EXTRA_CARDS = {
+    mep: [['111', 'Masquerain'], ['112', 'Magmortar'], ['113', 'Enamorus'], ['114', 'Kommo-o'], ['115', 'Spritzee'], ['116', 'Seel'], ['117', 'Kyogre']],
+    smp: [['SM30a', 'Tapu Koko'], ['SM103a', 'Lunala-GX'], ['SM104a', 'Solgaleo-GX']],
+  };
+  function extraCards(setId) {
+    return (EXTRA_CARDS[setId] || []).map(([localId, name]) => ({ id: `${setId}-${localId}`, localId, name, image: null, extra: true }));
+  }
+  function extraCard(id) {
+    const k = String(id).lastIndexOf('-');
+    return k > 0 ? extraCards(id.slice(0, k)).find((c) => c.id === id) || null : null;
+  }
+  // Numero stampato sulla carta (diverso dal numero TCGdex solo per alcune collezioni)
+  function printedNum(c) {
+    const k = c && typeof c.id === 'string' ? c.id.lastIndexOf('-') : -1;
+    if (k > 0 && c.id.slice(0, k) === '30th-c' && CC30[c.localId]) return CC30[c.localId];
+    return c ? c.localId : '';
+  }
+  // Ordine naturale dei numeri carta: 2 < 10 < 30a < SM31, lettere finali dopo
+  function cmpLocal(a, b) {
+    const pa = String(a).match(/^([A-Za-z]*)(\d*)(.*)$/), pb = String(b).match(/^([A-Za-z]*)(\d*)(.*)$/);
+    if (pa[1] !== pb[1]) return pa[1] < pb[1] ? -1 : 1;
+    const na = pa[2] === '' ? Infinity : +pa[2], nb = pb[2] === '' ? Infinity : +pb[2];
+    if (na !== nb) return na - nb;
+    return pa[3] < pb[3] ? -1 : pa[3] > pb[3] ? 1 : 0;
+  }
+  // In italiano TCGdex ha meno set e meno carte: si completa con l'inglese
+  function mergeSetList(main, en) {
+    main = Array.isArray(main) ? main : []; en = Array.isArray(en) ? en : [];
+    const byId = new Map(main.map((s) => [s.id, s]));
+    const out = [];
+    for (const e of en) {
+      const m = byId.get(e.id);
+      if (!m) { out.push({ ...e, onlyEn: true }); continue; }
+      const mt = (m.cardCount && m.cardCount.total) || 0, et = (e.cardCount && e.cardCount.total) || 0;
+      out.push(et > mt ? { ...m, cardCount: { ...(m.cardCount || {}), total: et } } : m);
+      byId.delete(e.id);
+    }
+    for (const m of byId.values()) out.push(m);
+    return withExtraCounts(out);
+  }
+  // Il conteggio del set include le promo aggiunte a mano
+  function withExtraCounts(list) {
+    return list.map((s) => {
+      const x = (EXTRA_CARDS[s.id] || []).length;
+      return x ? { ...s, cardCount: { ...(s.cardCount || {}), total: ((s.cardCount && s.cardCount.total) || 0) + x } } : s;
+    });
+  }
+  function mergeSetCards(setId, main, en) {
+    const base = (main && main.cards) || [];
+    const have = new Set(base.map((c) => c.id));
+    const add = [];
+    for (const c of (en && en.cards) || []) if (!have.has(c.id)) { add.push({ ...c, onlyEn: !!main }); have.add(c.id); }
+    for (const c of extraCards(setId)) if (!have.has(c.id)) { add.push(c); have.add(c.id); }
+    const cards = base.concat(add);
+    if (add.length) cards.sort((a, b) => cmpLocal(a.localId, b.localId));
+    return { ...(main || en || { id: setId, name: setId }), cards };
+  }
+
   /* ---------- immagini: TCGdex, poi altra lingua, poi pokemontcg.io ---------- */
   // Restituisce gli indirizzi da provare in ordine; l'interfaccia passa al successivo se uno non carica.
-  function imgCandidates(c, q) {
+  function imgCandidates(c, q, lang) {
     const out = []; const add = (u) => { if (!out.includes(u)) out.push(u); };
     const hi = q === 'high';
     if (c && typeof c.image === 'string' && c.image) {
@@ -157,6 +223,17 @@
     const k = id.lastIndexOf('-');
     if (k > 0) {
       const set = id.slice(0, k).toLowerCase(), num = id.slice(k + 1);
+      // Set promo ed energie: immagini ufficiali da Limitless (prima nella lingua scelta, poi in inglese)
+      const lc = LIMITLESS[id.slice(0, k)];
+      if (lc) {
+        let n = id.slice(0, k) === '30th-c' ? CC30[num] : num.replace(/^(SWSH|HGSS|SVP|SM|XY|BW|SV)(?=\d)/i, '');
+        if (n) {
+          const m = n.match(/^(\d+)([a-z]?)$/i);
+          if (m) n = m[1].padStart(3, '0') + m[2];
+          const langs = lang && lang !== 'en' ? [lang.toUpperCase(), 'EN'] : ['EN'];
+          for (const L of langs) add(`https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/${lc}/${lc}_${encodeURIComponent(n)}_R_${L}_${hi ? 'LG' : 'SM'}.png`);
+        }
+      }
       // Kit allenatore: TCGdex spesso ha l'immagine solo in altre lingue
       if (/^tk-/.test(set)) for (const l of ['en', 'it', 'fr', 'de', 'es']) add(`https://assets.tcgdex.net/${l}/tk/${id.slice(0, k)}/${encodeURIComponent(num)}/${hi ? 'high' : 'low'}.webp`);
       const norm = set.replace(/^([a-z]+)0(\d)/, '$1$2');
@@ -277,6 +354,7 @@
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, imgCandidates,
+    LIMITLESS, CC30, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;

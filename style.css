@@ -109,3 +109,4 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .pane .top .ph{width:42%;max-width:220px;align-self:flex-start;border-radius:10px}
 .ph{padding:4px;text-align:center}
 .qty .btn.wish{width:auto;font-size:14px;padding:0 14px;white-space:nowrap}
+.tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 4px;border-radius:4px;background:var(--panel2);color:var(--mut);vertical-align:middle}
