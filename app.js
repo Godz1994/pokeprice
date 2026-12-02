@@ -1,9 +1,9 @@
-/* PokéPrice v2 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v4 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, imgCandidates } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -93,7 +93,29 @@
     saveCards();
     return cards[id];
   }
-  const img = (c, q = 'low') => (c.image ? `<img loading="lazy" src="${esc(c.image)}/${q}.webp" alt="${esc(c.name)}">` : `<div class="ph">${esc(c.name)}</div>`);
+  // Immagine con riserve: se un indirizzo non carica si passa al successivo, poi al segnaposto col nome.
+  const img = (c, q = 'low', id) => {
+    const u = imgCandidates({ ...c, id: c.id || id }, q);
+    if (!u.length) return `<div class="ph">${esc(c.name || '')}</div>`;
+    return `<img loading="lazy" src="${esc(u[0])}" data-alt="${esc(u.slice(1).join('|'))}" alt="${esc(c.name || '')}">`;
+  };
+  function nextImg(el) {
+    const rest = el.dataset.alt ? el.dataset.alt.split('|') : [];
+    if (rest.length) { el.dataset.alt = rest.slice(1).join('|'); el.src = rest[0]; return; }
+    const ph = document.createElement('div'); ph.className = 'ph'; ph.textContent = el.alt || 'Immagine non disponibile';
+    el.replaceWith(ph);
+  }
+  document.addEventListener('error', (e) => {
+    const el = e.target;
+    if (el instanceof HTMLImageElement && el.hasAttribute('data-alt')) nextImg(el);
+  }, true);
+  // pokemontcg.io per le carte che non ha risponde con un'immagine generica 640x892: va trattata come mancante
+  document.addEventListener('load', (e) => {
+    const el = e.target;
+    if (el instanceof HTMLImageElement && el.hasAttribute('data-alt') && el.src.includes('images.pokemontcg.io')
+      && el.naturalWidth === 640 && el.naturalHeight === 892) nextImg(el);
+  }, true);
+  const condTag = (e) => `<span class="cond c-${condOf(e)}" title="${esc(condLabel(condOf(e)))}">${condOf(e)}</span>`;
   async function pool(ids, worker, n = 8, tick) {
     const q = ids.slice(); let done = 0, fail = 0;
     await Promise.all(Array.from({ length: n }, async () => {
@@ -257,7 +279,7 @@
   }
   function setTile(c) {
     const q = coll[c.id] ? coll[c.id].qty : 0, p = priceOf(c.id);
-    return `<div class="card ${q ? 'own' : 'miss'}" data-id="${esc(c.id)}">${q ? `<span class="badge">✓${q > 1 ? ' ×' + q : ''}</span>` : ''}<button class="info" data-info aria-label="Dettagli">ⓘ</button>${img(c)}<div class="n">${esc(c.name)}</div><div class="s">#${esc(c.localId)}${p !== null ? ' · ' + fmtEUR(p) : ''}</div></div>`;
+    return `<div class="card ${q ? 'own' : 'miss'}" data-id="${esc(c.id)}">${q ? `<span class="badge">✓${q > 1 ? ' ×' + q : ''}</span>` : ''}<button class="info" data-info aria-label="Dettagli">ⓘ</button>${img(c)}<div class="n">${esc(c.name)}</div><div class="s">#${esc(c.localId)}${p !== null ? ' · ' + fmtEUR(p) : ''}${q ? ' ' + condTag(coll[c.id]) : ''}</div></div>`;
   }
   function drawGrid() {
     let L = S.list;
@@ -317,7 +339,7 @@
         <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></div>
         ${rows.map((id) => {
           const e = coll[id], c = cards[id] || e, p = priceOf(id);
-          return `<div class="row" data-id="${esc(id)}">${img(c)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}</span></div><div class="p"><b>${p !== null ? fmtEUR(p * e.qty) : '—'}</b><div class="muted small">${p !== null ? fmtEUR(p) + ' cad.' : 'no prezzo'}</div></div></div>`;
+          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}</span></div><div class="p"><b>${p !== null ? fmtEUR(p * e.qty) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + ' cad.' : 'no prezzo'}</div></div></div>`;
         }).join('')}`;
       $('#csv').onclick = exportCSV;
       body.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
@@ -335,10 +357,10 @@
     if (r.fail) toast(`${r.fail} carte senza risposta`);
   }
   function exportCSV() {
-    const lines = ['id;nome;set;quantita;prezzo_eur;totale_eur'];
+    const lines = ['id;nome;set;quantita;condizione;prezzo_eur;totale_eur'];
     for (const [id, e] of Object.entries(coll)) {
       const p = priceOf(id), c = cards[id];
-      lines.push([id, (c && c.name) || e.name || '', (c && c.setName) || e.setName || '', e.qty, p ?? '', p !== null ? (p * e.qty).toFixed(2) : ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'));
+      lines.push([id, (c && c.name) || e.name || '', (c && c.setName) || e.setName || '', e.qty, condOf(e), p ?? '', p !== null ? (p * e.qty).toFixed(2) : ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'));
     }
     download('collezione-pokeprice.csv', lines.join('\n'), 'text/csv');
   }
@@ -352,7 +374,7 @@
       body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte</div></div>` +
         ids.map((id) => {
           const e = wish[id], c = cards[id] || e, p = priceOf(id);
-          return `<div class="row" data-id="${esc(id)}">${img(c)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p"><b>${p !== null ? fmtEUR(p) : '—'}</b></div></div>`;
+          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p"><b>${p !== null ? fmtEUR(p) : '—'}</b></div></div>`;
         }).join('');
       body.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
     };
@@ -424,21 +446,33 @@
         <div class="top">${img(c, 'high')}<div style="flex:1;min-width:0"><b style="font-size:18px">${esc(c.name)}</b>
           <div class="muted small">${esc(c.setName || '')} · #${esc(c.localId)}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.rarity ? ' · ' + esc(c.rarity) : ''}</div>
           ${have.length ? `<div class="chips">${have.map((v) => `<span class="chip">${esc(v)}</span>`).join('')}</div>` : ''}
-          ${cm ? `<div class="price">${fmtEUR(cm.price)}</div><div class="muted small">Trend Cardmarket${cm.holo ? ' (holo)' : ''}</div>
+          ${cm ? `<div class="muted small">Prezzo Cardmarket</div><div class="price">${fmtEUR(cm.price)} <span id="ptag">${q ? condTag(coll[id]) : ''}</span></div><div class="muted small">Tendenza${cm.holo ? ' (holo)' : ''} · tutte le condizioni</div>
             <div class="chips"><span class="chip">vs 7g ${chg(d7)}</span><span class="chip">vs 30g ${chg(d30)}</span></div>${spark(sp, 200, 50)}<div class="muted small">30g → 7g → 1g → oggi</div>`
             : '<div class="muted" style="margin-top:10px">Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).</div>'}</div></div>
         ${vars.length ? `<table class="tbl"><tr><th></th><th>Trend</th><th>Min</th><th>7g</th><th>30g</th></tr>${vars.map((v) => `<tr><td>${esc(v.label)}</td><td>${fmtEUR(v.trend)}</td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg7)}</td><td>${fmtEUR(v.avg30)}</td></tr>`).join('')}</table><div class="muted small">Aggiornato: ${esc(String(cm && cm.updated || '—').slice(0, 10))}</div>` : ''}
         ${tp ? `<div class="muted small" style="margin-top:8px">TCGplayer (USD, ${esc(String(tp.updated || '').slice(0, 10))})</div><div class="chips">${tp.items.map((i) => `<span class="chip">${esc(i.variant)}: ${fmtUSD(i.market)}</span>`).join('')}</div>` : ''}
         <div class="qty"><button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>
           <button class="btn sec small wish ${wish[id] ? 'on' : ''}" id="wb" style="margin-left:auto">${wish[id] ? '★ Nei desideri' : '☆ Desideri'}</button></div>
-        <a class="small" target="_blank" rel="noopener" href="https://www.cardmarket.com/en/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name + ' ' + c.localId)}">Apri su Cardmarket ↗</a>
-        <div class="foot">I prezzi sono medie di mercato aggiornate circa una volta al giorno, non offerte in tempo reale. Dati: TCGdex.</div>`);
+        <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione della tua copia</span>
+          <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
+          <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
+        <a class="small" target="_blank" rel="noopener" href="https://www.cardmarket.com/it/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name + ' ' + c.localId)}">Apri su Cardmarket ↗</a>
+        <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. Non sono offerte in tempo reale.</div>`);
       $('#cx').onclick = closeSheet;
       const setQ = (n) => {
         n = Math.max(0, n);
-        if (n === 0) delete coll[id]; else coll[id] = { qty: n, name: c.name, image: c.image, setName: c.setName };
-        saveColl(); $('#qv').textContent = n;
+        const cond = coll[id] && coll[id].cond;
+        if (n === 0) delete coll[id]; else coll[id] = { qty: n, name: c.name, image: c.image, setName: c.setName, ...(cond ? { cond } : {}) };
+        saveColl(); $('#qv').textContent = n; $('#condrow').hidden = !n;
+        if ($('#ptag')) $('#ptag').innerHTML = n ? condTag(coll[id]) : '';
       };
+      $('#condrow').querySelectorAll('[data-cond]').forEach((b) => (b.onclick = () => {
+        if (!coll[id]) return;
+        coll[id].cond = b.dataset.cond; saveColl();
+        $('#condrow').querySelectorAll('[data-cond]').forEach((x) => x.classList.toggle('on', x === b));
+        $('#condname').textContent = condLabel(b.dataset.cond);
+        if ($('#ptag')) $('#ptag').innerHTML = condTag(coll[id]);
+      }));
       $('#m').onclick = () => setQ((coll[id] ? coll[id].qty : 0) - 1);
       $('#p').onclick = () => setQ((coll[id] ? coll[id].qty : 0) + 1);
       $('#wb').onclick = (e) => {
@@ -592,7 +626,7 @@
     $('#qa').onclick = async () => {
       try {
         const c = await getCard(best.id); const q = (coll[c.id] ? coll[c.id].qty : 0) + 1;
-        coll[c.id] = { qty: q, name: c.name, image: c.image, setName: c.setName }; saveColl(); scanLog.push(c.id);
+        coll[c.id] = { ...(coll[c.id] || {}), qty: q, name: c.name, image: c.image, setName: c.setName }; saveColl(); scanLog.push(c.id);
         $('#qn').textContent = 'In collezione: ×' + q; renderLog(); toast(`${c.name} aggiunta (×${q})`);
       } catch (e) { toast('Non riesco ad aggiungerla: ' + (e.message || e)); }
     };

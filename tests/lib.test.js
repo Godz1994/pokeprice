@@ -12,4 +12,14 @@ t('sameNum', ()=>{ assert(PP.sameNum('025','25')); });
 t('parseQuery', ()=>{ const q=PP.parseQuery('Pikachu 025'); assert(q); });
 t('fmtEUR', ()=>{ assert(/€/.test(PP.fmtEUR(1.5))); });
 t('guessName', ()=>{ assert.strictEqual(PP.guessName('Basic\nCharizard ex'),'Charizard ex'); });
-console.log('OK', n, 'test passati');
+// v4
+t('cond default NM', ()=>{ assert.strictEqual(PP.condOf({qty:1}),'NM'); assert.strictEqual(PP.condOf({qty:1,cond:'LP'}),'LP'); assert.strictEqual(PP.condOf({cond:'XX'}),'NM'); });
+t('cond label', ()=>{ assert.strictEqual(PP.condLabel('EX'),'Excellent'); });
+t('backup conserva condizione', ()=>{ const st={coll:{'sv1-1':{qty:2,cond:'LP'},'sv1-2':{qty:1}},wish:{}}; const b=PP.parseBackup(PP.toCode(st)); assert.strictEqual(b.coll['sv1-1'].cond,'LP'); assert.strictEqual(b.coll['sv1-2'].cond,undefined); });
+t('backup JSON condizione valida', ()=>{ const b=PP.parseBackup(JSON.stringify({coll:{'a-1':{qty:1,cond:'PO'},'a-2':{qty:1,cond:'<x>'}}})); assert.strictEqual(b.coll['a-1'].cond,'PO'); assert.strictEqual(b.coll['a-2'].cond,undefined); });
+t('img: TCGdex prima', ()=>{ const u=PP.imgCandidates({id:'sv01-001',image:'https://assets.tcgdex.net/en/sv/sv01/001'},'low'); assert.strictEqual(u[0],'https://assets.tcgdex.net/en/sv/sv01/001/low.webp'); assert(u.includes('https://images.pokemontcg.io/sv1/1.png')); });
+t('img: IT ripiega su EN', ()=>{ const u=PP.imgCandidates({id:'tk-xy-n-10',image:'https://assets.tcgdex.net/it/tk/tk-xy-n/10'},'high'); assert.strictEqual(u[1],'https://assets.tcgdex.net/en/tk/tk-xy-n/10/high.webp'); });
+t('img: senza immagine usa pokemontcg.io', ()=>{ assert.deepStrictEqual(PP.imgCandidates({id:'sm7.5-1'},'low'),['https://images.pokemontcg.io/sm75/1.png','https://images.pokemontcg.io/sm7pt5/1.png']); assert.strictEqual(PP.imgCandidates({id:'swsh4.5sv-SV001'},'high')[0],'https://images.pokemontcg.io/swsh45sv/SV001_hires.png'); });
+t('img: id strano', ()=>{ assert.deepStrictEqual(PP.imgCandidates({},'low'),[]); assert.deepStrictEqual(PP.imgCandidates(null,'low'),[]); });
+t('img: kit allenatore prova altre lingue', ()=>{ const u=PP.imgCandidates({id:'tk-xy-n-1'},'low'); assert(u.includes('https://assets.tcgdex.net/it/tk/tk-xy-n/1/low.webp')); });
+console.log('OK', n, 'test passati (v4, kit)');

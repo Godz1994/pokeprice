@@ -133,6 +133,41 @@
   }
   const sameNum = (a, b) => String(a).replace(/^0+/, '') === String(b).replace(/^0+/, '');
 
+  /* ---------- condizione (scala Cardmarket) ---------- */
+  const CONDITIONS = [
+    { id: 'MT', label: 'Mint' }, { id: 'NM', label: 'Near Mint' }, { id: 'EX', label: 'Excellent' },
+    { id: 'GD', label: 'Good' }, { id: 'LP', label: 'Light Played' }, { id: 'PL', label: 'Played' }, { id: 'PO', label: 'Poor' },
+  ];
+  const COND_IDS = CONDITIONS.map((c) => c.id);
+  const DEFAULT_COND = 'NM';
+  const condOf = (e) => (e && COND_IDS.includes(e.cond) ? e.cond : DEFAULT_COND);
+  const condLabel = (id) => (CONDITIONS.find((c) => c.id === id) || CONDITIONS[1]).label;
+
+  /* ---------- immagini: TCGdex, poi altra lingua, poi pokemontcg.io ---------- */
+  // Restituisce gli indirizzi da provare in ordine; l'interfaccia passa al successivo se uno non carica.
+  function imgCandidates(c, q) {
+    const out = []; const add = (u) => { if (!out.includes(u)) out.push(u); };
+    const hi = q === 'high';
+    if (c && typeof c.image === 'string' && c.image) {
+      add(`${c.image}/${hi ? 'high' : 'low'}.webp`);
+      const m = c.image.match(/^(https:\/\/assets\.tcgdex\.net\/)([a-z-]+)(\/.*)$/);
+      if (m && m[2] !== 'en') add(`${m[1]}en${m[3]}/${hi ? 'high' : 'low'}.webp`);
+    }
+    const id = c && typeof c.id === 'string' ? c.id : '';
+    const k = id.lastIndexOf('-');
+    if (k > 0) {
+      const set = id.slice(0, k).toLowerCase(), num = id.slice(k + 1);
+      // Kit allenatore: TCGdex spesso ha l'immagine solo in altre lingue
+      if (/^tk-/.test(set)) for (const l of ['en', 'it', 'fr', 'de', 'es']) add(`https://assets.tcgdex.net/${l}/tk/${id.slice(0, k)}/${encodeURIComponent(num)}/${hi ? 'high' : 'low'}.webp`);
+      const norm = set.replace(/^([a-z]+)0(\d)/, '$1$2');
+      const pt = [norm.replace('.5', 'pt5'), norm.replace('.5', '5')];
+      const sets = !norm.includes('.5') ? [norm] : /^sv\d/.test(norm) ? pt : pt.reverse();
+      const nums = [num.replace(/^0+(?=\d)/, ''), num].filter((v, i, a) => a.indexOf(v) === i);
+      for (const st of sets) for (const n of nums) add(`https://images.pokemontcg.io/${encodeURIComponent(st)}/${encodeURIComponent(n)}${hi ? '_hires' : ''}.png`);
+    }
+    return out;
+  }
+
   /* ---------- backup / trasferimento ---------- */
   function cleanEntry(e) {
     const qty = Math.floor(typeof e === 'number' ? e : (e && e.qty));
@@ -142,6 +177,7 @@
       if (typeof e.name === 'string') r.name = e.name.slice(0, 80);
       if (typeof e.image === 'string') r.image = e.image.slice(0, 200);
       if (typeof e.setName === 'string') r.setName = e.setName.slice(0, 80);
+      if (COND_IDS.includes(e.cond)) r.cond = e.cond;
     }
     return r;
   }
@@ -167,8 +203,11 @@
   function fromBase64(s) { return decodeURIComponent(escape(atob(s))); }
 
   function toCode(state) {
-    const c = {}; for (const [id, e] of Object.entries(state.coll)) c[id] = e.qty;
-    return toBase64(JSON.stringify({ c, w: Object.keys(state.wish || {}) }));
+    const c = {}; const k = {};
+    for (const [id, e] of Object.entries(state.coll)) { c[id] = e.qty; if (e.cond && e.cond !== DEFAULT_COND) k[id] = e.cond; }
+    const o = { c, w: Object.keys(state.wish || {}) };
+    if (Object.keys(k).length) o.k = k;
+    return toBase64(JSON.stringify(o));
   }
   function parseBackup(text) {
     text = String(text || '').trim();
@@ -178,7 +217,9 @@
     if (!obj || typeof obj !== 'object' || !(obj.coll || obj.c)) throw new Error('Il file non contiene una collezione');
     const hist = {};
     for (const [d, v] of Object.entries(obj.hist || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(d) && pos(v)) hist[d] = v;
-    return { coll: cleanMap(obj.coll || obj.c, true), wish: cleanMap(obj.wish || obj.w, false), hist };
+    const coll = cleanMap(obj.coll || obj.c, true);
+    if (obj.k && typeof obj.k === 'object') for (const [id, v] of Object.entries(obj.k)) if (coll[id] && COND_IDS.includes(v)) coll[id].cond = v;
+    return { coll, wish: cleanMap(obj.wish || obj.w, false), hist };
   }
   function mergeImport(cur, inc, mode) {
     if (mode === 'replace') return { coll: inc.coll, wish: inc.wish, hist: { ...cur.hist, ...inc.hist } };
@@ -235,6 +276,7 @@
   const api = {
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
+    CONDITIONS, DEFAULT_COND, condOf, condLabel, imgCandidates,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;
