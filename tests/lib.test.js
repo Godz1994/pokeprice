@@ -38,4 +38,5 @@ t('IT: carte del set completate con EN + promo nuove, senza doppioni', ()=>{
   const r=PP.mergeSetCards('mep',it,en); assert.strictEqual(r.name,'MEP IT'); assert.strictEqual(r.cards.length,2+7); assert.strictEqual(r.cards[0].id,'mep-001'); assert(r.cards[0].onlyEn); assert(!r.cards[1].onlyEn); assert.strictEqual(r.cards[r.cards.length-1].id,'mep-117');
   const r2=PP.mergeSetCards('mep',null,en); assert(!r2.cards[0].onlyEn); assert.strictEqual(r2.name,'MEP');
   const en2={...en,cards:en.cards.concat([{id:'mep-111',localId:'111',name:'Masquerain'}])}; assert.strictEqual(PP.mergeSetCards('mep',null,en2).cards.filter(c=>c.id==='mep-111').length,1); });
+t('McDonald\'s e Celebrations Classic', ()=>{ assert.strictEqual(PP.imgCandidates({id:'2021swsh-12'},'low')[0],'https://images.pokemontcg.io/mcd21/12.png'); assert.strictEqual(PP.imgCandidates({id:'cel25cc-CC016'},'high')[0],'https://images.pokemontcg.io/cel25c/15_D_hires.png'); assert.strictEqual(Object.keys(PP.CEL25CC).length,25); });
 console.log('OK', n, 'test passati (v5)');

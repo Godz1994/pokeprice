@@ -150,6 +150,11 @@
   const CC30 = { '001': 'CC2', '002': 'CC8', '003': 'CC11', '004': 'CC20', '005': 'CC3', '006': 'CC9', '007': 'CC5', '008': 'CC25', '009': 'CC22', '010': 'CC13',
     '011': 'CC14', '012': 'CC27', '013': 'CC24', '014': 'CC1', '015': 'CC4', '016': 'CC19', '017': 'CC23', '018': 'CC15', '019': 'CC16', '020': 'CC17',
     '021': 'CC18', '022': 'CC12', '023': 'CC21', '024': 'CC6', '025': 'CC10', '026': 'CC28', '027': 'CC29', '028': 'CC26', '029': 'CC7', '030': 'CC30' };
+  // McDonald's e Celebrations Classic: immagini da pokemontcg.io (numeri e nomi verificati uno per uno)
+  const PTCG_SET = { '2011bw': 'mcd11', '2012bw': 'mcd12', '2014xy': 'mcd14', '2015xy': 'mcd15', '2016xy': 'mcd16', '2017sm': 'mcd17', '2018sm': 'mcd18', '2019sm': 'mcd19', '2021swsh': 'mcd21', '2022swsh': 'mcd22' };
+  const CEL25CC = { CC001: '2_A', CC002: '4_A', CC003: '15_A', CC004: '73_A', CC005: '8_A', CC006: '15_B', CC007: '15_C', CC008: '24_A', CC009: '20_A', CC010: '66_A',
+    CC011: '9_A', CC012: '86_A', CC013: '88_A', CC014: '93_A', CC015: '17_A', CC016: '15_D', CC017: '109_A', CC018: '145_A', CC019: '107_A', CC020: '113_A',
+    CC021: '114_A', CC022: '54_A', CC023: '97_A', CC024: '76_A', CC025: '60_A' };
   // Promo che esistono (Limitless) ma mancano in TCGdex
   const EXTRA_CARDS = {
     mep: [['111', 'Masquerain'], ['112', 'Magmortar'], ['113', 'Enamorus'], ['114', 'Kommo-o'], ['115', 'Spritzee'], ['116', 'Seel'], ['117', 'Kyogre']],
@@ -234,6 +239,9 @@
           for (const L of langs) add(`https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpci/${lc}/${lc}_${encodeURIComponent(n)}_R_${L}_${hi ? 'LG' : 'SM'}.png`);
         }
       }
+      const sid = id.slice(0, k);
+      if (PTCG_SET[sid]) add(`https://images.pokemontcg.io/${PTCG_SET[sid]}/${encodeURIComponent(num.replace(/^0+(?=\d)/, ''))}${hi ? '_hires' : ''}.png`);
+      if (sid === 'cel25cc' && CEL25CC[num]) add(`https://images.pokemontcg.io/cel25c/${CEL25CC[num]}${hi ? '_hires' : ''}.png`);
       // Kit allenatore: TCGdex spesso ha l'immagine solo in altre lingue
       if (/^tk-/.test(set)) for (const l of ['en', 'it', 'fr', 'de', 'es']) add(`https://assets.tcgdex.net/${l}/tk/${id.slice(0, k)}/${encodeURIComponent(num)}/${hi ? 'high' : 'low'}.webp`);
       const norm = set.replace(/^([a-z]+)0(\d)/, '$1$2');
@@ -354,7 +362,7 @@
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, imgCandidates,
-    LIMITLESS, CC30, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
+    LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;
