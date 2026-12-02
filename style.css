@@ -122,10 +122,13 @@ img[data-logo]{filter:drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0
   background:radial-gradient(40% 50% at 30% 50%,rgba(255,203,5,.35),transparent 70%),radial-gradient(35% 45% at 72% 45%,rgba(168,85,247,.45),transparent 70%);filter:blur(8px)}
 /* v8: Pokémon come illustrazioni (solo l'artwork della carta, ritagliato) */
 .arts{position:relative;display:grid;grid-template-columns:1fr 1.18fr 1.18fr 1fr;gap:8px;align-items:center;margin:2px auto 18px;max-width:420px}
-.art{position:relative;margin:0;aspect-ratio:2/3;border-radius:16px;overflow:hidden;cursor:pointer;background:#0e1424;
+.art{position:relative;margin:0;aspect-ratio:3/4;border-radius:16px;overflow:hidden;cursor:pointer;background:#0e1424;
   box-shadow:0 12px 26px rgba(0,0,0,.5),0 0 0 1px rgba(255,255,255,.14);transition:transform .25s}
-.art img{position:absolute;left:50%;top:-14%;width:150%;transform:translateX(-50%);display:block}
-.art::after{content:"";position:absolute;inset:auto 0 0;height:42%;background:linear-gradient(transparent,rgba(8,12,28,.92))}
+/* ritaglio sull'illustrazione: --s zoom, --fx/--fy punto da tenere al centro (verificati a vista sulle immagini vere) */
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;
+  object-position:var(--fx) var(--fy);transform:scale(var(--s));transform-origin:var(--fx) var(--fy)}
+.a0 img{--s:2.2;--fx:35%;--fy:29%}.a1 img{--s:2.6;--fx:52%;--fy:30%}.a2 img{--s:2.1;--fx:55%;--fy:24%}.a3 img{--s:2.1;--fx:55%;--fy:22%}
+.art::after{content:"";position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,rgba(8,12,28,.97) 85%)}
 .art figcaption{position:absolute;left:0;right:0;bottom:7px;z-index:1;font-size:10px;font-weight:800;letter-spacing:.2px;text-transform:uppercase;color:#fff;text-shadow:0 1px 4px #000}
 .art.a0,.art.a3{transform:translateY(12px)}
 .art:active{transform:scale(.97)}
