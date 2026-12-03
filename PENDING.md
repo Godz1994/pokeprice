@@ -54,7 +54,7 @@ Confronto scritto in `docs/` delle possibili seconde fonti, senza dati non verif
 ## Registro esecuzioni
 (Ogni esecuzione aggiunge in cima: data/ora Italia, attività, cosa fatto, test con esito, pubblicato sì/no, cosa NON provato con dati veri, prossimo passo.)
 
-- 2026-12-03 20:05 – A – Hero a tutta prima schermata (iPhone) e versione desktop con sfondo sfocato + carta nitida, entrata animata. Test Node 36/36 OK (+1 test hero), Playwright 390/1440px e reduced-motion OK, nessun errore console, nessuno scroll orizzontale. Pubblicato sì, v11 (CACHE pokeprice-v11). NON provato con dati veri: illustrazioni reali TCGdex, resa su iPhone/Brave veri, altezza reale con barre di Safari. Prossimo: B (link Cardmarket filtrato per condizione + stima etichettata).
+- 2026-12-03 19:50 – A – Hero a tutta prima schermata (iPhone) e versione desktop con sfondo sfocato + carta nitida, entrata animata. Test Node 36/36 OK (+1 test hero), Playwright 390/1440px e reduced-motion OK, nessun errore console, nessuno scroll orizzontale. Pubblicato sì, v11 (CACHE pokeprice-v11). NON provato con dati veri: illustrazioni reali TCGdex, resa su iPhone/Brave veri, altezza reale con barre di Safari. Prossimo: B (link Cardmarket filtrato per condizione + stima etichettata).
 
 - 2026-12-03 19:45 – Matteo: niente prezzi USA per condizione, solo Cardmarket (media vera + link filtrato + stima).
 - 2026-12-03 19:50 – Ricerca fonti prezzi gratuite in docs/fonti-prezzi.md.
