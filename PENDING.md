@@ -14,6 +14,7 @@ Stati: `DA FARE` · `IN CORSO` · `FATTO (online)` · `BLOCCATO` · `SOLO MATTEO
 - Non dichiarare coperture o dati non verificati. Non inventare formati di altre app.
 - Stile: Matteo vuole un'app semplice, intuitiva, professionale, "catchy", riferita a Cardmarket. Usa Brave e iPhone: provare sempre anche a larghezza 390px. Rispettare `prefers-reduced-motion`.
 - Una attività (o un pezzo chiaro di una) per esecuzione, finita e testata.
+- **Home: ogni modifica vale sia su mobile sia su desktop** (richiesta di Matteo 3/12). Se cambi la Home per il telefono, adegua anche il desktop e viceversa; prova sempre entrambe (390px e 1440px).
 
 ## Attività (in ordine di priorità)
 
@@ -25,6 +26,9 @@ Rayquaza VMAX, Pikachu ex, Gengar VMAX, Mewtwo ex (vedi v10: carosello con illus
 Fatto il 3/12 (v12): in lib.js `COND_FACTOR` (MT 1, NM 1, EX 0,85, GD 0,70, LP 0,60, PL 0,45, PO 0,30; coefficienti fissi indicativi scelti da PokéPrice, NON dati Cardmarket), `condEstimate()` e `cardmarketUrl()`. Nella scheda carta, se la copia è EX…PO compare "La tua copia: € x STIMA" sotto il trend vero; il link diventa "Offerte EX o migliori su Cardmarket" con `&minCondition=N` (MT=1…PO=7). Nota a piè di scheda aggiornata. Da verificare da Matteo: che Cardmarket applichi davvero `minCondition` partendo dalla pagina di ricerca (non verificabile dal cloud). Il valore totale della collezione resta sul trend (non usa la stima).
 Matteo ha scelto il 3/12 alle 19:39: (1) link Cardmarket già filtrato per la condizione della carta **e** (2) stima in app per condizione con coefficienti fissi, sempre etichettata "stima" accanto alla media vera, con nota breve sull'origine. Coefficienti in un'unica tabella in lib.js, con test. Il parametro di filtro condizione dell'URL Cardmarket non è verificabile dal cloud: segnarlo nel registro.
 Ricerca fonti gratuite (vedi docs/fonti-prezzi.md): nessuna dà prezzi Cardmarket € per condizione; esistono solo prezzi USA (TCGplayer $) per condizione con chiave (JustTCG, TCG API). Matteo (3/12 19:45): NO ai prezzi USA, si resta su Cardmarket. Niente JustTCG né chiavi.
+
+### A2. Slideshow della Home più grande e più animato — DA FARE (PRIORITÀ ALTA, prossima esecuzione)
+Richiesta di Matteo 3/12 19:53: lo slideshow deve essere molto più grande, più animato e prendere molto più schermo di adesso, su mobile E su desktop. Idee: su desktop carta/illustrazione molto più grande (altezza vicina a tutta la prima schermata, la carta ancora non stirata oltre la sua risoluzione: ingrandire l'area, lo sfondo sfocato e la composizione), su mobile illustrazione che riempie quasi tutta la prima schermata; transizioni più ricche tra una slide e l'altra (dissolvenza + zoom lento tipo Ken Burns, leggero parallasse, entrata del testo e dell'etichetta prezzo), indicatori/puntini e scorrimento con il dito. Tutto spento con `prefers-reduced-motion`. Matteo controlla la resa vera dal sito.
 
 ### C. UX/UI e animazioni su tutte le pagine — DA FARE
 Animazioni al tap (feedback pressione su bottoni/carte) e allo scroll (comparsa morbida delle sezioni/griglie), transizioni tra schede, stati di caricamento curati (skeleton), coerenza di spaziature e tipografia. Senza stravolgere l'impaginazione che piace a Matteo.
@@ -55,6 +59,7 @@ Confronto scritto in `docs/` delle possibili seconde fonti, senza dati non verif
 ## Registro esecuzioni
 (Ogni esecuzione aggiunge in cima: data/ora Italia, attività, cosa fatto, test con esito, pubblicato sì/no, cosa NON provato con dati veri, prossimo passo.)
 
+- 2026-12-03 19:55 – Nuova richiesta di Matteo: A2 slideshow Home più grande e animato (priorità alta) + regola fissa Home mobile = desktop.
 - 2026-12-03 19:53 – B – Stima per condizione (coefficienti fissi, etichetta "stima") nella scheda carta + link Cardmarket filtrato `minCondition` per la condizione della copia; si aggiornano al cambio condizione/quantità. Test Node 39/39 OK (+3), Playwright 390/1440px OK (EX 8,50 €, NM nascosta, PO 3,00 €, qty 0 senza filtro), nessun errore console, niente scroll orizzontale. Pubblicato sì, v12 (CACHE pokeprice-v12). NON provato con dati veri: prezzi TCGdex reali, comportamento reale del parametro `minCondition` su cardmarket.com (anche dopo il redirect dalla ricerca alla pagina prodotto). Prossimo: C (animazioni al tap e allo scroll, skeleton di caricamento).
 - 2026-12-03 19:50 – A – Hero a tutta prima schermata (iPhone) e versione desktop con sfondo sfocato + carta nitida, entrata animata. Test Node 36/36 OK (+1 test hero), Playwright 390/1440px e reduced-motion OK, nessun errore console, nessuno scroll orizzontale. Pubblicato sì, v11 (CACHE pokeprice-v11). NON provato con dati veri: illustrazioni reali TCGdex, resa su iPhone/Brave veri, altezza reale con barre di Safari. Prossimo: B (link Cardmarket filtrato per condizione + stima etichettata).
 
