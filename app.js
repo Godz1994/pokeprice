@@ -191,10 +191,10 @@
   /* ---------- Home ---------- */
   // Illustrazioni delle carte full art (TCGdex), ritagliate sul Pokémon via CSS (.s0-.s3)
   const HERO = [
-    { id: 'swsh7-218', who: 'Rayquaza VMAX', set: 'Evoluzioni Eteree', img: 'https://assets.tcgdex.net/en/swsh/swsh7/218' },
-    { id: 'sv08-238', who: 'Pikachu ex', set: 'Scintille Folgoranti', img: 'https://assets.tcgdex.net/en/sv/sv08/238' },
-    { id: 'swsh8-271', who: 'Gengar VMAX', set: 'Colpo Fusione', img: 'https://assets.tcgdex.net/en/swsh/swsh8/271' },
-    { id: '30th-157', who: 'Mewtwo ex', set: '30° anniversario', img: 'https://assets.tcgdex.net/en/me/30th/157' },
+    { id: 'swsh7-218', who: 'Rayquaza VMAX', img: 'https://assets.tcgdex.net/en/swsh/swsh7/218' },
+    { id: 'sv08-238', who: 'Pikachu ex', img: 'https://assets.tcgdex.net/en/sv/sv08/238' },
+    { id: 'swsh8-271', who: 'Gengar VMAX', img: 'https://assets.tcgdex.net/en/swsh/swsh8/271' },
+    { id: '30th-157', who: 'Mewtwo ex', img: 'https://assets.tcgdex.net/en/me/30th/157' },
   ];
   const IC = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
@@ -215,8 +215,8 @@
         ${HERO.map((h, i) => `<div class="sl s${i}${i ? '' : ' on'}"><img src="${h.img}/high.webp" alt="${esc(h.who)}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></div>`).join('')}
         <div class="shade"></div>
         <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span></div>
-        <button class="tagp" id="tagp" aria-label="Apri la carta"><small id="tgs"></small><b id="tgn"></b><span class="pr" id="tgp">…</span></button>
         <div class="txt">
+          <button class="tagp" id="tagp" aria-label="Apri la carta"><b id="tgn"></b><span class="pr" id="tgp">…</span></button>
           <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
           <p>Prezzi di mercato, collezione set per set e scanner: tutto in un'app, gratis.</p>
           <div class="cta"><button class="btn" data-go="search">${ico('search')}Cerca una carta</button><button class="btn sec" data-go="scan">${ico('scan')}Scansiona</button></div>
@@ -249,7 +249,7 @@
       cur = i; const h = HERO[i];
       slides.forEach((s, k) => s.classList.toggle('on', k === i));
       dots.forEach((d, k) => { d.classList.toggle('on', k === i); d.classList.toggle('done', k < i); });
-      $('#tgs').textContent = h.set; $('#tgn').textContent = h.who; $('#tgp').innerHTML = price(h);
+      $('#tgn').textContent = h.who; $('#tgp').innerHTML = price(h);
       dots[i].querySelector('span').style.animation = 'none'; void dots[i].offsetWidth; dots[i].querySelector('span').style.animation = '';
     };
     const tick = () => { if (my !== nav || !document.body.contains(hx)) return clearInterval(heroTimer); show((cur + 1) % HERO.length); };
