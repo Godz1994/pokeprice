@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -207,22 +207,28 @@
     chev: '<path d="m9 6 6 6-6 6"/>',
   };
   const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
-  let heroTimer = null;
-  // v11: ogni slide ha lo sfondo sfocato (desktop) e l'illustrazione nitida; si usa la versione "high"
-  // di TCGdex con riserva su pokemontcg.io (_hires), senza mai ingrandirla oltre la sua misura su desktop.
-  function heroSlide(h, i) {
+  let heroTimer = null, heroOff = null;
+  const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  // v13: due livelli separati (sfondi sfocati e carte), così su desktop la carta successiva può affacciarsi
+  // dietro quella attiva. Immagine "high" TCGdex con riserva _hires pokemontcg.io; mai ingrandita oltre la sua misura su desktop.
+  function heroImgs(h, i) {
     const u = imgCandidates({ id: h.id, image: h.img }, 'high', 'en');
     const src = esc(u[0]), alt = esc(u.slice(1).join('|'));
     const pri = i ? 'loading="lazy"' : 'fetchpriority="high"';
-    return `<div class="sl s${i}${i ? '' : ' on'}"><img class="bg" src="${src}" data-alt="${alt}" alt="" aria-hidden="true" ${pri}><img class="fg" src="${src}" data-alt="${alt}" alt="${esc(h.who)}" ${pri}></div>`;
+    return {
+      bg: `<img class="bg s${i}" data-i="${i}" src="${src}" data-alt="${alt}" alt="" aria-hidden="true" ${pri}>`,
+      fg: `<div class="fg s${i}" data-i="${i}"><img src="${src}" data-alt="${alt}" alt="${esc(h.who)}" ${pri}></div>`,
+    };
   }
   function viewHome() {
     const my = nav;
-    clearInterval(heroTimer);
-    view.innerHTML = `<section class="hx in" id="hx">
-        ${HERO.map((h, i) => heroSlide(h, i)).join('')}
+    clearInterval(heroTimer); if (heroOff) heroOff();
+    const imgs = HERO.map((h, i) => heroImgs(h, i));
+    view.innerHTML = `<section class="hx in" id="hx" aria-roledescription="carosello" aria-label="Carte in evidenza">
+        <div class="bgs">${imgs.map((x) => x.bg).join('')}</div>
+        <div class="cards" id="hxc">${imgs.map((x) => x.fg).join('')}</div>
         <div class="shade"></div>
-        <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span></div>
+        <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span><span class="cnt" id="hxn" aria-hidden="true"></span></div>
         <div class="txt">
           <button class="tagp" id="tagp" aria-label="Apri la carta"><b id="tgn"></b><span class="pr" id="tgp">…</span></button>
           <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
@@ -250,20 +256,48 @@
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
     let cur = 0;
-    const hx = $('#hx'), slides = hx.querySelectorAll('.sl'), dots = hx.querySelectorAll('.dots button');
+    const n = HERO.length, hx = $('#hx'), dots = hx.querySelectorAll('.dots button');
+    const layers = hx.querySelectorAll('.bg[data-i],.fg[data-i]');
     const price = (h) => { const c = cards[h.id], cm = c && pickCM(c.cm); if (!cm) return '—'; const d = pct(cm.price, cm.avg30);
       return `${fmtEUR(cm.price)}${d === null ? '' : `<em class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</em>`}`; };
-    const show = (i) => {
-      cur = i; const h = HERO[i];
-      slides.forEach((s, k) => s.classList.toggle('on', k === i));
+    const show = (i, dir = 1) => {
+      const prev = cur; cur = i; const h = HERO[i], nx = slideIndex(i, 1, n);
+      hx.classList.toggle('back', dir < 0);
+      layers.forEach((el) => { const k = +el.dataset.i;
+        el.classList.toggle('on', k === i); el.classList.toggle('nx', k === nx && k !== i);
+        el.classList.toggle('pv', k === prev && k !== i); });
       dots.forEach((d, k) => { d.classList.toggle('on', k === i); d.classList.toggle('done', k < i); });
       $('#tgn').textContent = h.who; $('#tgp').innerHTML = price(h);
+      $('#hxn').textContent = `${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`;
+      const tg = $('#tagp'); tg.classList.remove('pop'); void tg.offsetWidth; tg.classList.add('pop');
       dots[i].querySelector('span').style.animation = 'none'; void dots[i].offsetWidth; dots[i].querySelector('span').style.animation = '';
     };
-    const tick = () => { if (my !== nav || !document.body.contains(hx)) return clearInterval(heroTimer); show((cur + 1) % HERO.length); };
+    const alive = () => my === nav && document.body.contains(hx);
+    const tick = () => { if (!alive()) { clearInterval(heroTimer); if (heroOff) heroOff(); return; } show(slideIndex(cur, 1, n)); };
     const start = () => { clearInterval(heroTimer); heroTimer = setInterval(tick, 6000); };
-    dots.forEach((d) => (d.onclick = () => { show(+d.dataset.i); start(); }));
+    const go = (step) => { show(slideIndex(cur, step, n), step); start(); };
+    dots.forEach((d) => (d.onclick = () => { const k = +d.dataset.i; if (k !== cur) show(k, k > cur ? 1 : -1); start(); }));
     $('#tagp').onclick = () => openCard(HERO[cur].id);
+    // scorrimento con il dito
+    let t0 = null;
+    hx.addEventListener('touchstart', (e) => { const p = e.touches[0]; t0 = p ? { x: p.clientX, y: p.clientY } : null; }, { passive: true });
+    hx.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; if (!t0 || !p) return;
+      const d = swipeDir(p.clientX - t0.x, p.clientY - t0.y); t0 = null; if (d) go(d); }, { passive: true });
+    hx.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); });
+    // parallasse leggero: scroll (telefono) e mouse (desktop). Spento con "riduci movimento".
+    if (!calm()) {
+      let raf = 0, mx = 0, my2 = 0;
+      const paint = () => { raf = 0; const r = hx.getBoundingClientRect();
+        hx.style.setProperty('--py', Math.max(0, Math.min(1, -r.top / (r.height || 1))).toFixed(3));
+        hx.style.setProperty('--mx', mx.toFixed(3)); hx.style.setProperty('--my', my2.toFixed(3)); };
+      const req = () => { if (!raf) raf = requestAnimationFrame(paint); };
+      const onScroll = () => { if (!alive()) return heroOff(); req(); };
+      const onMove = (e) => { const r = hx.getBoundingClientRect(); mx = (e.clientX - r.left) / r.width - 0.5; my2 = (e.clientY - r.top) / r.height - 0.5; req(); };
+      const onLeave = () => { mx = 0; my2 = 0; req(); };
+      addEventListener('scroll', onScroll, { passive: true });
+      hx.addEventListener('mousemove', onMove); hx.addEventListener('mouseleave', onLeave);
+      heroOff = () => { removeEventListener('scroll', onScroll); heroOff = null; };
+    }
     show(0); start();
     pool(HERO.map((h) => h.id), (id) => getCard(id), 4).then(() => {
       if (my !== nav || tab !== 'home') return;

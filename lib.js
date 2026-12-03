@@ -413,7 +413,16 @@
     return '';
   }
 
+  // v13: slideshow Home. Indice successivo con giro (anche all'indietro) e verso dello swipe.
+  function slideIndex(cur, step, n) { if (!(n > 0)) return 0; return (((cur + step) % n) + n) % n; }
+  // dx/dy = spostamento del dito in px. 1 = slide successiva (dito verso sinistra), -1 = precedente, 0 = niente.
+  function swipeDir(dx, dy, min = 40) {
+    if (!isFinite(dx) || !isFinite(dy) || Math.abs(dx) < min || Math.abs(dx) < Math.abs(dy) * 1.2) return 0;
+    return dx < 0 ? 1 : -1;
+  }
+
   const api = {
+    slideIndex, swipeDir,
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,
