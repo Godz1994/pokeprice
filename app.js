@@ -1,4 +1,4 @@
-/* PokéPrice v9 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v10 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
@@ -189,23 +189,78 @@
   }
 
   /* ---------- Home ---------- */
+  // Illustrazioni delle carte full art (TCGdex), ritagliate sul Pokémon via CSS (.s0-.s3)
+  const HERO = [
+    { id: 'swsh7-218', who: 'Rayquaza VMAX', set: 'Evoluzioni Eteree', img: 'https://assets.tcgdex.net/en/swsh/swsh7/218' },
+    { id: 'sv08-238', who: 'Pikachu ex', set: 'Scintille Folgoranti', img: 'https://assets.tcgdex.net/en/sv/sv08/238' },
+    { id: 'swsh8-271', who: 'Gengar VMAX', set: 'Colpo Fusione', img: 'https://assets.tcgdex.net/en/swsh/swsh8/271' },
+    { id: '30th-157', who: 'Mewtwo ex', set: '30° anniversario', img: 'https://assets.tcgdex.net/en/me/30th/157' },
+  ];
+  const IC = {
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+    scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8.5" y="7.5" width="7" height="9" rx="1"/>',
+    sets: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="15" width="7" height="5" rx="1.5"/><rect x="14" y="15" width="7" height="5" rx="1.5"/>',
+    coll: '<path d="M3 7h18v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z"/><path d="M8 7V5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M3 12h18"/>',
+    chart: '<path d="M3 3v18h18"/><path d="m7 14 4-4 3 3 5-6"/>',
+    euro: '<path d="M17 6.5A7 7 0 1 0 17 17.5"/><path d="M4 10h9M4 14h9"/>',
+    shield: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
+    chev: '<path d="m9 6 6 6-6 6"/>',
+  };
+  const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
+  let heroTimer = null;
   function viewHome() {
-    view.innerHTML = `<section class="hero">
-        <div class="glow"></div>
-        <img class="scene" src="hero.svg" alt="Rayquaza, Pikachu, Gengar e Mewtwo" width="400" height="260">
-        <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
-        <p>Prezzi Cardmarket aggiornati ogni giorno, la tua collezione set per set e uno scanner per aggiungere le carte con una foto.</p>
-        <div class="cta"><button class="btn" data-go="search">🔍 Cerca una carta</button><button class="btn sec" data-go="scan">📷 Scansiona</button></div>
+    const my = nav;
+    clearInterval(heroTimer);
+    view.innerHTML = `<section class="hx" id="hx">
+        ${HERO.map((h, i) => `<div class="sl s${i}${i ? '' : ' on'}"><img src="${h.img}/high.webp" alt="${esc(h.who)}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></div>`).join('')}
+        <div class="shade"></div>
+        <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span></div>
+        <button class="tagp" id="tagp" aria-label="Apri la carta"><small id="tgs"></small><b id="tgn"></b><span class="pr" id="tgp">…</span></button>
+        <div class="txt">
+          <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
+          <p>Prezzi di mercato, collezione set per set e scanner: tutto in un'app, gratis.</p>
+          <div class="cta"><button class="btn" data-go="search">${ico('search')}Cerca una carta</button><button class="btn sec" data-go="scan">${ico('scan')}Scansiona</button></div>
+          <div class="dots">${HERO.map((h, i) => `<button data-i="${i}" aria-label="${esc(h.who)}"><span></span></button>`).join('')}</div>
+        </div>
       </section>
-      <h3 class="sec-t">Cosa puoi fare</h3>
-      <div class="feats">
-        <button data-go="search"><i>🔍</i><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></button>
-        <button data-go="sets"><i>📚</i><b>Set</b><span>Spunta le carte e scopri cosa ti manca</span></button>
-        <button data-go="scan"><i>📷</i><b>Scanner</b><span>Fotografa la carta e aggiungila</span></button>
-        <button data-go="coll"><i>💼</i><b>Collezione</b><span>Valore, desideri e backup</span></button>
+      <div class="trust"><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
+      <div class="kick">Funzioni</div>
+      <h3 class="sec-h">Tutto quello che serve al collezionista</h3>
+      <div class="flist">
+        <button data-go="search"><span class="fi">${ico('search')}</span><div><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="sets"><span class="fi">${ico('sets')}</span><div><b>Set</b><span>Spunta le carte e scopri cosa ti manca</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="scan"><span class="fi">${ico('scan')}</span><div><b>Scanner</b><span>Fotografa la carta e aggiungila</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="coll"><span class="fi">${ico('coll')}</span><div><b>Collezione</b><span>Valore totale, desideri e backup</span></div>${ico('chev', 'ico chev')}</button>
       </div>
-      <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale.</div>`;
+      <div class="kick">Come funziona</div>
+      <h3 class="sec-h">Tre passi, zero pensieri</h3>
+      <div class="steps">
+        <div><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o fotografala con lo scanner.</span></p></div>
+        <div><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
+        <div><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div>
+      </div>
+      <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+    let cur = 0;
+    const hx = $('#hx'), slides = hx.querySelectorAll('.sl'), dots = hx.querySelectorAll('.dots button');
+    const price = (h) => { const c = cards[h.id], cm = c && pickCM(c.cm); if (!cm) return '—'; const d = pct(cm.price, cm.avg30);
+      return `${fmtEUR(cm.price)}${d === null ? '' : `<em class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</em>`}`; };
+    const show = (i) => {
+      cur = i; const h = HERO[i];
+      slides.forEach((s, k) => s.classList.toggle('on', k === i));
+      dots.forEach((d, k) => { d.classList.toggle('on', k === i); d.classList.toggle('done', k < i); });
+      $('#tgs').textContent = h.set; $('#tgn').textContent = h.who; $('#tgp').innerHTML = price(h);
+      dots[i].querySelector('span').style.animation = 'none'; void dots[i].offsetWidth; dots[i].querySelector('span').style.animation = '';
+    };
+    const tick = () => { if (my !== nav || !document.body.contains(hx)) return clearInterval(heroTimer); show((cur + 1) % HERO.length); };
+    const start = () => { clearInterval(heroTimer); heroTimer = setInterval(tick, 6000); };
+    dots.forEach((d) => (d.onclick = () => { show(+d.dataset.i); start(); }));
+    $('#tagp').onclick = () => openCard(HERO[cur].id);
+    show(0); start();
+    pool(HERO.map((h) => h.id), (id) => getCard(id), 4).then(() => {
+      if (my !== nav || tab !== 'home') return;
+      flushCards(); $('#tgp').innerHTML = price(HERO[cur]);
+    });
   }
 
   /* ---------- Cerca ---------- */
