@@ -20,8 +20,8 @@ Stati: `DA FARE` · `IN CORSO` · `FATTO (online)` · `BLOCCATO` · `SOLO MATTEO
 ### A. Home: hero a tutta prima schermata con i 4 Pokémon — DA FARE
 Rayquaza VMAX, Pikachu ex, Gengar VMAX, Mewtwo ex (vedi v10: carosello con illustrazioni vere ed etichetta prezzo). Obiettivo: prima schermata piena, immagini alla massima risoluzione disponibile (es. versione `high` di TCGdex o `_hires` di pokemontcg.io, con riserva), layout più curato, animazioni d'ingresso. Nota onesta: non esiste una "foto full HD" ufficiale riutilizzabile; le illustrazioni delle carte sono ~600–750 px di larghezza, quindi su schermi grandi vanno composte (sfondo sfocato + ritaglio) e non stirate. Le immagini non sono verificabili dal cloud: Matteo controlla dal sito.
 
-### B. Prezzo in base alla condizione — IN ATTESA DI SCELTA DI MATTEO
-TCGdex dà solo la media di tutte le condizioni. Opzioni proposte a Matteo: (1) link Cardmarket già filtrato per la condizione della carta (prezzi veri, sul sito Cardmarket); (2) stima con coefficienti fissi, etichettata chiaramente "stima". Finché Matteo non sceglie, fare solo l'opzione 1. Se nel registro c'è la scelta, seguirla.
+### B. Prezzo in base alla condizione — DA FARE (scelta di Matteo: ENTRAMBI)
+Matteo ha scelto il 3/12 alle 19:39: (1) link Cardmarket già filtrato per la condizione della carta (prezzi veri, sul sito Cardmarket) **e** (2) stima in app per condizione con coefficienti fissi. La stima va sempre etichettata chiaramente come "stima" (non è un dato Cardmarket né TCGdex), mostrata accanto alla media vera, con una nota breve che spiega da dove viene. I coefficienti stanno in un'unica tabella in lib.js (facile da cambiare), con test. Il parametro di filtro condizione dell'URL Cardmarket non è verificabile dal cloud: scriverlo nel registro come da controllare da Matteo.
 
 ### C. UX/UI e animazioni su tutte le pagine — DA FARE
 Animazioni al tap (feedback pressione su bottoni/carte) e allo scroll (comparsa morbida delle sezioni/griglie), transizioni tra schede, stati di caricamento curati (skeleton), coerenza di spaziature e tipografia. Senza stravolgere l'impaginazione che piace a Matteo.
@@ -52,5 +52,6 @@ Confronto scritto in `docs/` delle possibili seconde fonti, senza dati non verif
 ## Registro esecuzioni
 (Ogni esecuzione aggiunge in cima: data/ora Italia, attività, cosa fatto, test con esito, pubblicato sì/no, cosa NON provato con dati veri, prossimo passo.)
 
+- 2026-12-03 19:39 – Matteo ha scelto per B: link Cardmarket filtrato + stima etichettata.
 - 2026-12-03 19:40 – Piano aggiornato: pubblicazione diretta su main, scadenza 4/12 ore 11, nuove attività A, B, C, I.
 - 2026-12-03 – File creato.
