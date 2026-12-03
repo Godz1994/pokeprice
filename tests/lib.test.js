@@ -46,4 +46,8 @@ t('segnaposto riconosciuti', ()=>{ assert(PP.isPlaceholderImg('https://images.po
 t('Home e loghi: ogni set problematico ha un logo', ()=>{ for (const id of ['miscp','wp','jumbo','sp','ex5.5','exu','xya','mfb','bog','sve','A3a','A3b','B1a','B2a','rc']) assert(PP.logoCandidates({id}).length>0, id); });
 // v11 hero
 t('hero: alta risoluzione TCGdex con riserva _hires', ()=>{ const u=PP.imgCandidates({id:'swsh7-218',image:'https://assets.tcgdex.net/en/swsh/swsh7/218'},'high','en'); assert.strictEqual(u[0],'https://assets.tcgdex.net/en/swsh/swsh7/218/high.webp'); assert(u.includes('https://images.pokemontcg.io/swsh7/218_hires.png')); });
-console.log('OK', n, 'test passati (v11)');
+// v12: stima per condizione + link Cardmarket filtrato
+t('stima condizione: coefficienti ordinati', ()=>{ const f=PP.CONDITIONS.map(c=>PP.COND_FACTOR[c.id]); assert.strictEqual(f.length,7); f.forEach((x,i)=>{ assert(x>0&&x<=1); if(i) assert(x<=f[i-1]); }); });
+t('stima condizione: calcolo', ()=>{ assert.strictEqual(PP.condEstimate(10,'NM'),10); assert.strictEqual(PP.condEstimate(10,'EX'),8.5); assert.strictEqual(PP.condEstimate(10,'PO'),3); assert.strictEqual(PP.condEstimate(10,'XX'),10); assert.strictEqual(PP.condEstimate(0,'EX'),null); assert.strictEqual(PP.condEstimate(undefined,'LP'),null); assert.strictEqual(PP.condEstimate(1.99,'LP'),1.19); });
+t('link Cardmarket con condizione', ()=>{ assert.strictEqual(PP.cardmarketUrl('Pikachu ex','057'),'https://www.cardmarket.com/it/Pokemon/Products/Search?searchString=Pikachu%20ex%20057'); assert(PP.cardmarketUrl('Pikachu','1','MT').endsWith('&minCondition=1')); assert(PP.cardmarketUrl('Pikachu','1','EX').endsWith('&minCondition=3')); assert(PP.cardmarketUrl('Pikachu','1','PO').endsWith('&minCondition=7')); assert(!PP.cardmarketUrl('Pikachu','1','ZZ').includes('minCondition')); assert(PP.cardmarketUrl('A&B','',null).endsWith('A%26B')); });
+console.log('OK', n, 'test passati (v12)');

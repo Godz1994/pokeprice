@@ -143,6 +143,23 @@
   const condOf = (e) => (e && COND_IDS.includes(e.cond) ? e.cond : DEFAULT_COND);
   const condLabel = (id) => (CONDITIONS.find((c) => c.id === id) || CONDITIONS[1]).label;
 
+  // Stima per condizione: coefficienti FISSI e indicativi scelti da PokéPrice (non sono dati Cardmarket né TCGdex).
+  // Si applicano al trend Cardmarket, che è una media su tutte le condizioni. Mostrare sempre l'etichetta "stima".
+  const COND_FACTOR = { MT: 1, NM: 1, EX: 0.85, GD: 0.7, LP: 0.6, PL: 0.45, PO: 0.3 };
+  function condEstimate(price, cond) {
+    if (!pos(price)) return null;
+    const f = COND_FACTOR[COND_IDS.includes(cond) ? cond : DEFAULT_COND];
+    return Math.round(price * f * 100) / 100;
+  }
+  // Link Cardmarket (sito IT). Con condizione: filtro "condizione minima" (MT=1 … PO=7, ordine della scala Cardmarket).
+  function cardmarketUrl(name, num, cond) {
+    const q = [name, num].filter((x) => x !== undefined && x !== null && String(x).trim() !== '').join(' ');
+    let u = 'https://www.cardmarket.com/it/Pokemon/Products/Search?searchString=' + encodeURIComponent(q);
+    const i = COND_IDS.indexOf(cond);
+    if (i >= 0) u += '&minCondition=' + (i + 1);
+    return u;
+  }
+
   /* ---------- promo: dati verificati il 02/12/2026 confrontando TCGdex con Limitless TCG ---------- */
   // Set TCGdex -> codice Limitless (immagini ufficiali per set promo ed energie)
   const LIMITLESS = { hgssp: 'HSP', bwp: 'BWP', xyp: 'XYP', smp: 'SMP', swshp: 'SP', svp: 'SVP', mep: 'MEP', sve: 'SVE', mee: 'MEE', '30th': '30C', '30th-c': '30C' };
@@ -399,7 +416,7 @@
   const api = {
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    CONDITIONS, DEFAULT_COND, condOf, condLabel, imgCandidates,
+    CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,
     LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
     LOGO_PTCG, LOGO_SCRYDEX, LOGO_EXTRA, logoCandidates, isPlaceholderImg,
   };

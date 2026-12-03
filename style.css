@@ -198,3 +198,9 @@ img[data-logo]{filter:drop-shadow(0 0 1px rgba(255,255,255,.95)) drop-shadow(0 0
   .hx .sl .fg{transition:transform 1.1s cubic-bezier(.2,.7,.2,1);transform:translateY(-50%) translateX(40px) rotate(8deg)}
   .hx .sl.on .fg{transform:translateY(-50%) rotate(3deg)}
 }
+/* v12: stima per condizione */
+.est{display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;margin:6px 0 2px;padding:6px 9px;border-radius:10px;background:rgba(255,255,255,.06);font-size:13px;animation:estIn .25s ease}
+.est b{font-size:15px}.est .lbl{font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;padding:2px 6px;border-radius:6px;border:1px solid currentColor;opacity:.75}
+.est[hidden]{display:none}
+@keyframes estIn{from{opacity:0;transform:translateY(-3px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.est{animation:none}}

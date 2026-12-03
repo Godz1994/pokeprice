@@ -1,9 +1,9 @@
-/* PokéPrice v10 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v12 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -560,6 +560,7 @@
           <div class="muted small">${esc(c.setName || '')} · #${esc(printedNum(c))}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.rarity ? ' · ' + esc(c.rarity) : ''}</div>
           ${have.length ? `<div class="chips">${have.map((v) => `<span class="chip">${esc(v)}</span>`).join('')}</div>` : ''}
           ${cm ? `<div class="muted small">Prezzo Cardmarket</div><div class="price">${fmtEUR(cm.price)} <span id="ptag">${q ? condTag(coll[id]) : ''}</span></div><div class="muted small">Tendenza${cm.holo ? ' (holo)' : ''} · tutte le condizioni</div>
+            <div class="est" id="est" hidden></div>
             <div class="chips"><span class="chip">vs 7g ${chg(d7)}</span><span class="chip">vs 30g ${chg(d30)}</span></div>${spark(sp, 200, 50)}<div class="muted small">30g → 7g → 1g → oggi</div>`
             : `<div class="muted" style="margin-top:10px">${c.extra ? 'Promo non ancora presente nella fonte dei prezzi (TCGdex): controlla il prezzo su Cardmarket.' : 'Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).'}</div>`}</div></div>
         ${vars.length ? `<table class="tbl"><tr><th></th><th>Trend</th><th>Min</th><th>7g</th><th>30g</th></tr>${vars.map((v) => `<tr><td>${esc(v.label)}</td><td>${fmtEUR(v.trend)}</td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg7)}</td><td>${fmtEUR(v.avg30)}</td></tr>`).join('')}</table><div class="muted small">Aggiornato: ${esc(String(cm && cm.updated || '—').slice(0, 10))}</div>` : ''}
@@ -569,8 +570,18 @@
         <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione della tua copia</span>
           <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
           <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
-        <a class="small" target="_blank" rel="noopener" href="https://www.cardmarket.com/it/Pokemon/Products/Search?searchString=${encodeURIComponent(c.name + ' ' + printedNum(c))}">Apri su Cardmarket ↗</a>
-        <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. Non sono offerte in tempo reale.</div>`);
+        <a class="small cmlink" id="cml" target="_blank" rel="noopener" href="${esc(cardmarketUrl(c.name, printedNum(c)))}">Apri su Cardmarket ↗</a>
+        <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. La "stima" per condizione usa coefficienti fissi indicativi scelti da PokéPrice (es. EX ×0,85, LP ×0,60), non prezzi Cardmarket. Non sono offerte in tempo reale.</div>`);
+      // Stima per condizione + link Cardmarket filtrato per la condizione della copia
+      const syncCond = () => {
+        const e = coll[id], cd = e ? condOf(e) : null, est = $('#est'), a = $('#cml');
+        if (a) { a.href = cardmarketUrl(c.name, printedNum(c), cd); a.textContent = cd ? `Offerte ${cd} o migliori su Cardmarket ↗` : 'Apri su Cardmarket ↗'; }
+        if (!est) return;
+        const v = cm && cd && cd !== 'MT' && cd !== 'NM' ? condEstimate(cm.price, cd) : null;
+        est.hidden = v === null;
+        if (v !== null) est.innerHTML = `<span class="cond c-${cd}">${cd}</span> La tua copia: <b>${fmtEUR(v)}</b> <span class="lbl">stima</span>`;
+      };
+      syncCond();
       $('#cx').onclick = closeSheet;
       const setQ = (n) => {
         n = Math.max(0, n);
@@ -578,6 +589,7 @@
         if (n === 0) delete coll[id]; else coll[id] = { qty: n, name: c.name, image: c.image, setName: c.setName, ...(cond ? { cond } : {}) };
         saveColl(); $('#qv').textContent = n; $('#condrow').hidden = !n;
         if ($('#ptag')) $('#ptag').innerHTML = n ? condTag(coll[id]) : '';
+        syncCond();
       };
       $('#condrow').querySelectorAll('[data-cond]').forEach((b) => (b.onclick = () => {
         if (!coll[id]) return;
@@ -585,6 +597,7 @@
         $('#condrow').querySelectorAll('[data-cond]').forEach((x) => x.classList.toggle('on', x === b));
         $('#condname').textContent = condLabel(b.dataset.cond);
         if ($('#ptag')) $('#ptag').innerHTML = condTag(coll[id]);
+        syncCond();
       }));
       $('#m').onclick = () => setQ((coll[id] ? coll[id].qty : 0) - 1);
       $('#p').onclick = () => setQ((coll[id] ? coll[id].qty : 0) + 1);
