@@ -22,7 +22,7 @@ Rayquaza VMAX, Pikachu ex, Gengar VMAX, Mewtwo ex (vedi v10: carosello con illus
 
 ### B. Prezzo in base alla condizione — DA FARE (scelta di Matteo: ENTRAMBI)
 Matteo ha scelto il 3/12 alle 19:39: (1) link Cardmarket già filtrato per la condizione della carta **e** (2) stima in app per condizione con coefficienti fissi, sempre etichettata "stima" accanto alla media vera, con nota breve sull'origine. Coefficienti in un'unica tabella in lib.js, con test. Il parametro di filtro condizione dell'URL Cardmarket non è verificabile dal cloud: segnarlo nel registro.
-Ricerca fonti gratuite (vedi docs/fonti-prezzi.md): nessuna dà prezzi Cardmarket € per condizione; esistono solo prezzi USA (TCGplayer $) per condizione con chiave (JustTCG, TCG API). Chiesto a Matteo se aggiungerli con chiave personale: se nel registro c'è il suo sì, fare dopo (1) e (2) un campo "chiave JustTCG" nelle impostazioni (salvata solo sul dispositivo) e mostrare il prezzo USA per condizione solo se la chiave c'è. Mai mettere chiavi nel codice.
+Ricerca fonti gratuite (vedi docs/fonti-prezzi.md): nessuna dà prezzi Cardmarket € per condizione; esistono solo prezzi USA (TCGplayer $) per condizione con chiave (JustTCG, TCG API). Matteo (3/12 19:45): NO ai prezzi USA, si resta su Cardmarket. Niente JustTCG né chiavi.
 
 ### C. UX/UI e animazioni su tutte le pagine — DA FARE
 Animazioni al tap (feedback pressione su bottoni/carte) e allo scroll (comparsa morbida delle sezioni/griglie), transizioni tra schede, stati di caricamento curati (skeleton), coerenza di spaziature e tipografia. Senza stravolgere l'impaginazione che piace a Matteo.
@@ -53,6 +53,7 @@ Confronto scritto in `docs/` delle possibili seconde fonti, senza dati non verif
 ## Registro esecuzioni
 (Ogni esecuzione aggiunge in cima: data/ora Italia, attività, cosa fatto, test con esito, pubblicato sì/no, cosa NON provato con dati veri, prossimo passo.)
 
+- 2026-12-03 19:45 – Matteo: niente prezzi USA per condizione, solo Cardmarket (media vera + link filtrato + stima).
 - 2026-12-03 19:50 – Ricerca fonti prezzi gratuite in docs/fonti-prezzi.md.
 - 2026-12-03 19:39 – Matteo ha scelto per B: link Cardmarket filtrato + stima etichettata.
 - 2026-12-03 19:40 – Piano aggiornato: pubblicazione diretta su main, scadenza 4/12 ore 11, nuove attività A, B, C, I.
