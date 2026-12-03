@@ -421,8 +421,18 @@
     return dx < 0 ? 1 : -1;
   }
 
+  // v14: segnaposto di caricamento (skeleton). Solo forma grigia animata, nessun dato inventato.
+  // kind: 'grid' (carte), 'rows' (elenco set), 'sheet' (scheda carta). n = quanti elementi (1..48).
+  function skeleton(kind, n, label) {
+    const k = Math.max(1, Math.min(48, Math.floor(+n) || 1));
+    const wrap = (inner) => `<div class="sk" aria-busy="true" role="status"><span class="sr">${String(label || 'Caricamento…').replace(/[&<>"']/g, '')}</span>${inner}</div>`;
+    if (kind === 'rows') return wrap(Array.from({ length: k }, () => '<div class="skr"><i class="skb lg"></i><div><i class="skb"></i><i class="skb sm"></i></div></div>').join(''));
+    if (kind === 'sheet') return wrap('<div class="skt"><i class="skb img"></i><div><i class="skb"></i><i class="skb sm"></i><i class="skb pr"></i><i class="skb sm"></i></div></div><i class="skb ln"></i><i class="skb ln"></i>');
+    return wrap(`<div class="grid">${Array.from({ length: k }, () => '<div class="skc"><i class="skb img"></i><i class="skb"></i><i class="skb sm"></i></div>').join('')}</div>`);
+  }
+
   const api = {
-    slideIndex, swipeDir,
+    slideIndex, swipeDir, skeleton,
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,

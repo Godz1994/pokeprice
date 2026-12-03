@@ -1,9 +1,9 @@
-/* PokéPrice v12 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v14 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -161,6 +161,7 @@
   function renderGrid(el, list, o = {}) {
     const perPage = o.perPage || 60, tile = o.tile || cardTile;
     let shown = 0;
+    const fresh = !el.querySelector('.grid'); // entrata a cascata solo la prima volta (non a ogni ridisegno)
     el.innerHTML = `${o.title ? `<p class="muted small">${esc(o.title)}</p>` : ''}<div class="grid"></div><div class="more" style="text-align:center;margin:14px"></div>`;
     const grid = el.querySelector('.grid'), more = el.querySelector('.more');
     const add = () => {
@@ -170,6 +171,7 @@
       if (more.firstChild) more.firstChild.onclick = add;
     };
     grid.onclick = o.onclick || ((e) => { const t = e.target.closest('.card'); if (t) openCard(t.dataset.id); });
+    if (fresh) { grid.classList.add('ani'); setTimeout(() => grid.classList.remove('ani'), 900); }
     add();
     return grid;
   }
@@ -186,6 +188,21 @@
     document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
     ({ home: viewHome, search: viewSearch, sets: viewSets, scan: viewScan, coll: viewColl })[t]();
     window.scrollTo(0, 0);
+    enter(t !== 'home');
+  }
+  // v14: entrata morbida della pagina e comparsa allo scroll. Spente con "riduci movimento".
+  function enter(fade) {
+    view.classList.remove('vin');
+    if (calm()) return;
+    if (fade) { void view.offsetWidth; view.classList.add('vin'); }
+    reveal();
+  }
+  let revIO = null;
+  function reveal() {
+    if (calm() || !('IntersectionObserver' in window)) return;
+    if (revIO) revIO.disconnect();
+    revIO = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('vis'); revIO.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
+    view.querySelectorAll('[data-rv]').forEach((el) => { el.classList.add('rv'); revIO.observe(el); });
   }
 
   /* ---------- Home ---------- */
@@ -237,21 +254,21 @@
           <div class="dots">${HERO.map((h, i) => `<button data-i="${i}" aria-label="${esc(h.who)}"><span></span></button>`).join('')}</div>
         </div>
       </section>
-      <div class="trust"><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
-      <div class="kick">Funzioni</div>
-      <h3 class="sec-h">Tutto quello che serve al collezionista</h3>
+      <div class="trust" data-rv><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
+      <div class="kick" data-rv>Funzioni</div>
+      <h3 class="sec-h" data-rv>Tutto quello che serve al collezionista</h3>
       <div class="flist">
-        <button data-go="search"><span class="fi">${ico('search')}</span><div><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></div>${ico('chev', 'ico chev')}</button>
-        <button data-go="sets"><span class="fi">${ico('sets')}</span><div><b>Set</b><span>Spunta le carte e scopri cosa ti manca</span></div>${ico('chev', 'ico chev')}</button>
-        <button data-go="scan"><span class="fi">${ico('scan')}</span><div><b>Scanner</b><span>Fotografa la carta e aggiungila</span></div>${ico('chev', 'ico chev')}</button>
-        <button data-go="coll"><span class="fi">${ico('coll')}</span><div><b>Collezione</b><span>Valore totale, desideri e backup</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="search" data-rv style="--d:0ms"><span class="fi">${ico('search')}</span><div><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="sets" data-rv style="--d:70ms"><span class="fi">${ico('sets')}</span><div><b>Set</b><span>Spunta le carte e scopri cosa ti manca</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="scan" data-rv style="--d:140ms"><span class="fi">${ico('scan')}</span><div><b>Scanner</b><span>Fotografa la carta e aggiungila</span></div>${ico('chev', 'ico chev')}</button>
+        <button data-go="coll" data-rv style="--d:210ms"><span class="fi">${ico('coll')}</span><div><b>Collezione</b><span>Valore totale, desideri e backup</span></div>${ico('chev', 'ico chev')}</button>
       </div>
-      <div class="kick">Come funziona</div>
-      <h3 class="sec-h">Tre passi, zero pensieri</h3>
+      <div class="kick" data-rv>Come funziona</div>
+      <h3 class="sec-h" data-rv>Tre passi, zero pensieri</h3>
       <div class="steps">
-        <div><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o fotografala con lo scanner.</span></p></div>
-        <div><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
-        <div><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div>
+        <div data-rv style="--d:0ms"><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o fotografala con lo scanner.</span></p></div>
+        <div data-rv style="--d:90ms"><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
+        <div data-rv style="--d:180ms"><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div>
       </div>
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
@@ -317,7 +334,7 @@
     q = q.trim(); lastQ = q; store.set('pp_q', q);
     const res = $('#res'); const my = ++nav;
     if (!q) { res.innerHTML = ''; return; }
-    res.innerHTML = '<div class="empty">Cerco…</div>';
+    res.innerHTML = skeleton('grid', 8, 'Cerco…');
     try {
       const { name, num } = parseQuery(q);
       let list = await jget('/cards?name=' + encodeURIComponent(name));
@@ -332,7 +349,7 @@
   /* ---------- Set ---------- */
   let setFilter = 'all';
   async function viewSets() {
-    view.innerHTML = `<div id="sumsets"></div><input class="filter" id="sfilter" placeholder="Filtra i set (es. Promo, 151, Base, McDonald)"><div class="seg" id="sseg"><button data-f="all">Tutti</button><button data-f="going">In corso</button><button data-f="done">Completi</button><button data-f="none">Non iniziati</button></div><div id="sl" class="sets"><div class="empty">Carico i set…</div></div>`;
+    view.innerHTML = `<div id="sumsets"></div><input class="filter" id="sfilter" placeholder="Filtra i set (es. Promo, 151, Base, McDonald)"><div class="seg" id="sseg"><button data-f="all">Tutti</button><button data-f="going">In corso</button><button data-f="done">Completi</button><button data-f="none">Non iniziati</button></div><div id="sl" class="sets">${skeleton('rows', 8, 'Carico i set…')}</div>`;
     const my = nav;
     try {
       // i set vuoti in TCGdex (0 carte) non servono: si nascondono
@@ -368,7 +385,7 @@
   /* ---------- Singolo set: spunta rapida, mancanti, prezzi ---------- */
   let S = null;
   async function openSet(id) {
-    view.innerHTML = '<div class="empty">Carico il set…</div>';
+    view.innerHTML = '<div class="summary"><i class="skb"></i><i class="skb sm"></i><div class="bar"></div></div>' + skeleton('grid', 12, 'Carico il set…');
     const my = ++nav;
     try {
       const s = await getSet(id);
@@ -442,7 +459,10 @@
     if (e.target.closest('[data-info]') || S.mode === 'info') return openCard(id);
     if (coll[id]) delete coll[id]; else coll[id] = { qty: 1, name: c.name, image: c.image, setName: S.set.name };
     saveColl(); updStats();
-    if (S.filter === 'all') t.outerHTML = setTile(c); else drawGrid();
+    if (S.filter === 'all') {
+      const box = document.createElement('div'); box.innerHTML = setTile(c);
+      const nt = box.firstElementChild; t.replaceWith(nt); if (!calm()) nt.classList.add(coll[id] ? 'tick' : 'untick');
+    } else drawGrid();
   }
   async function loadPrices() {
     if (S.busy) return; S.busy = true;
@@ -580,7 +600,7 @@
   $('#sheet .bg').onclick = closeSheet;
 
   async function openCard(id, force) {
-    openSheet('<div class="empty">Carico prezzi…</div>');
+    openSheet(skeleton('sheet', 1, 'Carico prezzi…'));
     try {
       const c = await getCard(id, force);
       const cm = pickCM(c.cm), tp = pickTCP(c.tp), vars = cmVariants(c.cm);
