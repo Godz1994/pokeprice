@@ -17,7 +17,8 @@ Stati: `DA FARE` · `IN CORSO` · `FATTO (online)` · `BLOCCATO` · `SOLO MATTEO
 
 ## Attività (in ordine di priorità)
 
-### A. Home: hero a tutta prima schermata con i 4 Pokémon — DA FARE
+### A. Home: hero a tutta prima schermata con i 4 Pokémon — FATTO (online, v11)
+Fatto il 3/12 sera (v11): hero alto quanto la prima schermata (100svh meno barra e menu) su iPhone; su desktop (≥900px) hero largo fino a 1180px con sfondo sfocato + carta intera nitida a destra (mai oltre la sua misura, con leggera rotazione ed entrata laterale), testo a sinistra; entrata morbida dei testi; immagini `high` TCGdex con riserva `_hires` pokemontcg.io; tutto disattivato con `prefers-reduced-motion`. Da controllare da Matteo sul sito: resa delle illustrazioni vere su iPhone e PC.
 Rayquaza VMAX, Pikachu ex, Gengar VMAX, Mewtwo ex (vedi v10: carosello con illustrazioni vere ed etichetta prezzo). Obiettivo: prima schermata piena, immagini alla massima risoluzione disponibile (es. versione `high` di TCGdex o `_hires` di pokemontcg.io, con riserva), layout più curato, animazioni d'ingresso. Nota onesta: non esiste una "foto full HD" ufficiale riutilizzabile; le illustrazioni delle carte sono ~600–750 px di larghezza, quindi su schermi grandi vanno composte (sfondo sfocato + ritaglio) e non stirate. Le immagini non sono verificabili dal cloud: Matteo controlla dal sito.
 
 ### B. Prezzo in base alla condizione — DA FARE (scelta di Matteo: ENTRAMBI)
@@ -52,6 +53,8 @@ Confronto scritto in `docs/` delle possibili seconde fonti, senza dati non verif
 
 ## Registro esecuzioni
 (Ogni esecuzione aggiunge in cima: data/ora Italia, attività, cosa fatto, test con esito, pubblicato sì/no, cosa NON provato con dati veri, prossimo passo.)
+
+- 2026-12-03 20:05 – A – Hero a tutta prima schermata (iPhone) e versione desktop con sfondo sfocato + carta nitida, entrata animata. Test Node 36/36 OK (+1 test hero), Playwright 390/1440px e reduced-motion OK, nessun errore console, nessuno scroll orizzontale. Pubblicato sì, v11 (CACHE pokeprice-v11). NON provato con dati veri: illustrazioni reali TCGdex, resa su iPhone/Brave veri, altezza reale con barre di Safari. Prossimo: B (link Cardmarket filtrato per condizione + stima etichettata).
 
 - 2026-12-03 19:45 – Matteo: niente prezzi USA per condizione, solo Cardmarket (media vera + link filtrato + stima).
 - 2026-12-03 19:50 – Ricerca fonti prezzi gratuite in docs/fonti-prezzi.md.

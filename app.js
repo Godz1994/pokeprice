@@ -208,11 +208,19 @@
   };
   const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   let heroTimer = null;
+  // v11: ogni slide ha lo sfondo sfocato (desktop) e l'illustrazione nitida; si usa la versione "high"
+  // di TCGdex con riserva su pokemontcg.io (_hires), senza mai ingrandirla oltre la sua misura su desktop.
+  function heroSlide(h, i) {
+    const u = imgCandidates({ id: h.id, image: h.img }, 'high', 'en');
+    const src = esc(u[0]), alt = esc(u.slice(1).join('|'));
+    const pri = i ? 'loading="lazy"' : 'fetchpriority="high"';
+    return `<div class="sl s${i}${i ? '' : ' on'}"><img class="bg" src="${src}" data-alt="${alt}" alt="" aria-hidden="true" ${pri}><img class="fg" src="${src}" data-alt="${alt}" alt="${esc(h.who)}" ${pri}></div>`;
+  }
   function viewHome() {
     const my = nav;
     clearInterval(heroTimer);
-    view.innerHTML = `<section class="hx" id="hx">
-        ${HERO.map((h, i) => `<div class="sl s${i}${i ? '' : ' on'}"><img src="${h.img}/high.webp" alt="${esc(h.who)}" ${i ? 'loading="lazy"' : 'fetchpriority="high"'}></div>`).join('')}
+    view.innerHTML = `<section class="hx in" id="hx">
+        ${HERO.map((h, i) => heroSlide(h, i)).join('')}
         <div class="shade"></div>
         <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span></div>
         <div class="txt">
