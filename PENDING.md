@@ -1,0 +1,56 @@
+# PokéPrice – Attività in sospeso
+
+File di lavoro per le esecuzioni notturne. **Ogni esecuzione lo legge per primo e lo aggiorna prima di chiudere.**
+Piano del 3/12/2026 (richiesta di Matteo): pubblicare direttamente su `main` (sito live https://godz1994.github.io/pokeprice/) così Matteo vede i miglioramenti dal sito. Scadenza: **4/12/2026 ore 11:00** (ora italiana). Esecuzioni ogni ora dalle 23:07 alle 10:07.
+
+Stati: `DA FARE` · `IN CORSO` · `FATTO (online)` · `BLOCCATO` · `SOLO MATTEO`
+
+## Regole fisse
+- Si pubblica su `main` **solo con tutti i test verdi** (test Node + test interfaccia). Se qualcosa non passa, non si pubblica: si annulla e si scrive nel registro.
+- Prima di ogni push: `git pull --rebase origin main` (un'esecuzione precedente può aver pubblicato). A ogni pubblicazione alzare `CACHE` in `sw.js` (pokeprice-v11, v12, …).
+- Prezzi da TCGdex (Cardmarket €, TCGplayer $), aggiornati circa una volta al giorno: mai promettere tempo reale.
+- **TCGdex NON dà prezzi per condizione.** Non inventare prezzi per stato: vedi attività B.
+- Dal cloud TCGdex, pokemontcg.io, Limitless e il sito live NON sono raggiungibili (verificato il 3/12/2026). Tutto si prova con dati simulati; nessuna esecuzione può dichiarare di aver controllato dati veri.
+- Non dichiarare coperture o dati non verificati. Non inventare formati di altre app.
+- Stile: Matteo vuole un'app semplice, intuitiva, professionale, "catchy", riferita a Cardmarket. Usa Brave e iPhone: provare sempre anche a larghezza 390px. Rispettare `prefers-reduced-motion`.
+- Una attività (o un pezzo chiaro di una) per esecuzione, finita e testata.
+
+## Attività (in ordine di priorità)
+
+### A. Home: hero a tutta prima schermata con i 4 Pokémon — DA FARE
+Rayquaza VMAX, Pikachu ex, Gengar VMAX, Mewtwo ex (vedi v10: carosello con illustrazioni vere ed etichetta prezzo). Obiettivo: prima schermata piena, immagini alla massima risoluzione disponibile (es. versione `high` di TCGdex o `_hires` di pokemontcg.io, con riserva), layout più curato, animazioni d'ingresso. Nota onesta: non esiste una "foto full HD" ufficiale riutilizzabile; le illustrazioni delle carte sono ~600–750 px di larghezza, quindi su schermi grandi vanno composte (sfondo sfocato + ritaglio) e non stirate. Le immagini non sono verificabili dal cloud: Matteo controlla dal sito.
+
+### B. Prezzo in base alla condizione — IN ATTESA DI SCELTA DI MATTEO
+TCGdex dà solo la media di tutte le condizioni. Opzioni proposte a Matteo: (1) link Cardmarket già filtrato per la condizione della carta (prezzi veri, sul sito Cardmarket); (2) stima con coefficienti fissi, etichettata chiaramente "stima". Finché Matteo non sceglie, fare solo l'opzione 1. Se nel registro c'è la scelta, seguirla.
+
+### C. UX/UI e animazioni su tutte le pagine — DA FARE
+Animazioni al tap (feedback pressione su bottoni/carte) e allo scroll (comparsa morbida delle sezioni/griglie), transizioni tra schede, stati di caricamento curati (skeleton), coerenza di spaziature e tipografia. Senza stravolgere l'impaginazione che piace a Matteo.
+
+### D. Possesso per variante (normale / reverse / holo) — DA FARE
+Oggi la collezione salva `qty` (+ `cond`). Quantità per variante, compatibile con i backup esistenti (vecchio `qty` = normale).
+
+### E. Avvisi quando una carta desiderata scende di prezzo — DA FARE
+Soglia per carta nella lista desideri; avviso nell'app all'apertura (niente push senza server).
+
+### F. Importazione da elenchi di testo — DA FARE
+Incollare un elenco (es. "Pikachu 025/165", righe CSV) e trovare le carte. Formati di altre app solo se verificati.
+
+### G. Storico prezzi per singola carta — DA FARE
+Salvare in locale un punto al giorno per le carte in collezione/desideri e mostrare un grafico semplice. Dire chiaramente che lo storico parte dal primo giorno d'uso.
+
+### H. Scanner migliore — DA FARE
+Più foto di fila, inquadratura dal vivo, correzione dell'inclinazione. Solo prove simulate.
+
+### I. Controllo finale di tutte le carte — BLOCCATO (dal cloud)
+Le carte e i prezzi arrivano già da TCGdex nel browser a ogni uso. Le parti scritte a mano (promo aggiunte, mappe immagini e loghi in lib.js) si possono verificare solo con accesso a TCGdex/Limitless, che dal cloud non c'è. Si può fare con Matteo dal suo PC (browser integrato) o in una sessione con il suo computer collegato.
+
+### J. Copertura TCGdex e seconda fonte — DA FARE (solo documento)
+Confronto scritto in `docs/` delle possibili seconde fonti, senza dati non verificati.
+
+### K. Prova con carte e foto vere — SOLO MATTEO
+
+## Registro esecuzioni
+(Ogni esecuzione aggiunge in cima: data/ora Italia, attività, cosa fatto, test con esito, pubblicato sì/no, cosa NON provato con dati veri, prossimo passo.)
+
+- 2026-12-03 19:40 – Piano aggiornato: pubblicazione diretta su main, scadenza 4/12 ore 11, nuove attività A, B, C, I.
+- 2026-12-03 – File creato.
