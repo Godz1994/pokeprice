@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -876,7 +876,10 @@
   // La foto viene letta (OCR) nel browser: nessuna immagine esce dal dispositivo.
   // Si legge il numero stampato in basso (es. 025/165): il totale identifica il set, il numero la carta.
   const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
-  let scanLog = [];
+  let scanLog = [], scanOnFile = null, scanBest = null;
+  // v21: bottone "Scansiona la prossima" = etichetta con il campo foto dentro (su iPhone apre la fotocamera solo così, al tocco)
+  const nextBtn = (cls = '') => `<label class="btn ${cls}">📷 Scansiona la prossima<input type="file" accept="image/*" capture="environment" class="nxt" hidden></label>`;
+  const bindNext = (root) => root && root.querySelectorAll('input.nxt').forEach((i) => (i.onchange = (e) => scanOnFile && scanOnFile(e, true)));
   function loadTesseract() {
     if (window.Tesseract) return Promise.resolve(window.Tesseract);
     return new Promise((res, rej) => {
@@ -973,12 +976,16 @@
       b.firstChild.style.width = Math.round(scanProgress(stage) * 100) + '%';
       if (stage === 'done') setTimeout(() => { if (b.classList.contains('end')) b.hidden = true; }, 1200);
     };
-    const onFile = async (e) => {
+    const onFile = async (e, next) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+      if (next) { // foto successiva: pulisco il risultato vecchio e torno in cima, dove si vede la lettura
+        const r = $('#scanRes'); if (r) r.innerHTML = '';
+        const top = view.querySelector('.summary'); if (top && top.scrollIntoView) top.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
+      }
       try { handleScan(await readPhoto(f, status), status); }
       catch (err) { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); status('Lettura non riuscita: ' + (err.message || err) + '. Usa la ricerca per numero qui sotto.', 'err'); }
     };
-    $('#shot').onchange = onFile; $('#pick').onchange = onFile;
+    scanOnFile = onFile; $('#shot').onchange = (e) => onFile(e); $('#pick').onchange = (e) => onFile(e);
     $('#sgo').onclick = () => {
       const num = $('#sn').value.trim(), total = $('#stt').value.trim(), name = $('#snm').value.trim();
       if (!num && !name) return toast('Scrivi almeno il numero o il nome');
@@ -1018,15 +1025,21 @@
     box.innerHTML = `<div class="summary"><div class="muted small">Risultato migliore</div><div class="top" style="margin-top:8px">${img(best, 'high')}<div style="flex:1;min-width:0">
       <b style="font-size:18px">${esc(best.name)}</b><div class="muted small">${esc(best.setName || (bc && bc.setName) || '')} · #${esc(best.localId)}</div>
       ${cm ? `<div class="price">${fmtEUR(cm.price)}</div><div class="muted small">Trend Cardmarket${cm.holo ? ' (holo)' : ''}</div>` : '<div class="muted small" style="margin-top:8px">Prezzo non disponibile</div>'}
-      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn" id="qa">＋ Aggiungi</button><button class="btn sec" id="qd">Dettagli</button></div>
+      <div class="qacts" id="qacts"><button class="btn" id="qa">＋ Aggiungi</button><button class="btn sec" id="qd">Dettagli</button></div>
       <div class="small muted" id="qn" style="margin-top:6px">${coll[best.id] ? 'In collezione: ×' + coll[best.id].qty : ''}</div></div></div></div>
       ${cands.length > 1 ? '<p class="muted small">Non è questa? Tocca un’altra possibile:</p><div class="grid" id="alt"></div>' : ''}`;
+    scanBest = best.id;
     $('#qd').onclick = () => openCard(best.id);
     $('#qa').onclick = async () => {
       try {
         const c = await getCard(best.id); const q = (coll[c.id] ? coll[c.id].qty : 0) + 1;
         coll[c.id] = { ...(coll[c.id] || {}), qty: q, name: c.name, image: c.image, setName: c.setName }; saveColl(); scanLog.push(c.id);
         $('#qn').textContent = 'In collezione: ×' + q; renderLog(); toast(`${c.name} aggiunta (×${q})`);
+        const qa = $('#qa'), acts = $('#qacts');
+        if (acts && !acts.querySelector('input.nxt')) { // v21: dopo l'aggiunta il passo naturale è la carta successiva
+          qa.textContent = '＋ Un’altra copia'; qa.className = 'btn sec';
+          acts.insertAdjacentHTML('afterbegin', nextBtn('pop')); bindNext(acts);
+        }
       } catch (e) { toast('Non riesco ad aggiungerla: ' + (e.message || e)); }
     };
     const alt = $('#alt');
@@ -1038,13 +1051,28 @@
   function renderLog() {
     const el = $('#scanLog'); if (!el) return;
     if (!scanLog.length) { el.innerHTML = ''; return; }
-    el.innerHTML = `<div class="summary"><b>Aggiunte in questa sessione: ${scanLog.length}</b><div class="small muted" style="margin:6px 0">${scanLog.slice(-8).reverse().map((id) => esc((cards[id] && cards[id].name) || id)).join(' · ')}</div><button class="btn sec small" id="undo">Annulla l’ultima</button></div>`;
-    $('#undo').onclick = () => {
-      const id = scanLog.pop(); if (!id || !coll[id]) return renderLog();
-      if (coll[id].qty > 1) coll[id].qty--; else delete coll[id];
-      saveColl(); toast('Ultima aggiunta annullata'); renderLog();
-      const qn = $('#qn'); if (qn) qn.textContent = '';
+    const groups = scanLogGroups(scanLog);
+    let val = 0, priced = 0;
+    for (const g of groups) { const cm = cards[g.id] && pickCM(cards[g.id].cm); if (cm) { val += cm.price * g.n; priced++; } }
+    el.innerHTML = `<div class="summary slog"><div class="slh"><b>Aggiunte in questa sessione: ${scanLog.length}</b>${priced ? `<span class="muted small">≈ ${fmtEUR(val)} trend Cardmarket</span>` : ''}</div>
+      <div class="slrows">${groups.map((g) => { const c = cards[g.id] || (coll[g.id] ? { id: g.id, ...coll[g.id] } : { id: g.id }); const cm = cards[g.id] && pickCM(cards[g.id].cm);
+        return `<div class="row" data-id="${esc(g.id)}">${img(c, 'low', g.id)}<div class="t"><b>${esc(c.name || g.id)}</b><span class="muted small">${esc(c.setName || g.id)}${c.localId ? ' #' + esc(c.localId) : ''} · ×${g.n}</span></div><div class="p"><b>${cm ? fmtEUR(cm.price) : '—'}</b><button class="unq" data-un="${esc(g.id)}" aria-label="Togli una copia di ${esc(c.name || g.id)}">−</button></div></div>`; }).join('')}</div>
+      <div class="qacts">${nextBtn()}<button class="btn sec small" id="undo">Annulla l’ultima</button></div></div>`;
+    bindNext(el);
+    $('#undo').onclick = () => undoScan();
+    el.querySelector('.slrows').onclick = (e) => {
+      const u = e.target.closest('[data-un]'); if (u) { e.stopPropagation(); return undoScan(u.dataset.un); }
+      const r = e.target.closest('.row'); if (r) openCard(r.dataset.id);
     };
+  }
+  // Annulla una copia aggiunta dallo scanner (l'ultima, o l'ultima di quella carta)
+  function undoScan(id) {
+    const r = scanLogRemove(scanLog, id); if (!r.id) return renderLog();
+    scanLog = r.log;
+    if (coll[r.id]) { const e = scanUndoEntry(coll[r.id]); if (e) coll[r.id] = e; else delete coll[r.id]; saveColl(); }
+    const nm = (cards[r.id] && cards[r.id].name) || r.id;
+    toast(`Tolta una copia di ${nm}`); renderLog();
+    const qn = $('#qn'); if (qn && scanBest === r.id) qn.textContent = coll[r.id] ? 'In collezione: ×' + coll[r.id].qty : '';
   }
 
   /* ---------- avvio ---------- */
@@ -1057,5 +1085,5 @@
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.__pp = { openCard, setTab, handleScan, lookupCard, get coll() { return coll; }, get wish() { return wish; } }; // per i test
+  window.__pp = { openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; } }; // per i test
 })();

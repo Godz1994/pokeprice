@@ -661,7 +661,30 @@
     return out;
   }
 
+  // v21 scanner: coda delle carte aggiunte in questa sessione (più foto di fila). Il registro è un elenco di id in ordine di aggiunta.
+  function scanLogGroups(log) {
+    const m = new Map();
+    (Array.isArray(log) ? log : []).forEach((id, i) => { if (typeof id !== 'string' || !id) return; const g = m.get(id) || { id, n: 0, last: 0 }; g.n++; g.last = i; m.set(id, g); });
+    return [...m.values()].sort((a, b) => b.last - a.last).map(({ id, n }) => ({ id, n }));
+  }
+  // Toglie l'ultima aggiunta di quella carta (o l'ultima in assoluto senza id). Restituisce { log, id } con il registro nuovo.
+  function scanLogRemove(log, id) {
+    const a = Array.isArray(log) ? log.slice() : [];
+    const i = id === undefined ? a.length - 1 : a.lastIndexOf(id);
+    if (i < 0) return { log: a, id: null };
+    const [out] = a.splice(i, 1);
+    return { log: a, id: out };
+  }
+  // Voce della collezione dopo aver annullato una copia aggiunta dallo scanner (che aggiunge sempre Normale):
+  // toglie una copia Normale; se l'utente l'ha già spostata, una Reverse, poi una Holo. null = nessuna copia rimasta.
+  function scanUndoEntry(e) {
+    if (!e || typeof e !== 'object' || !(e.qty > 0)) return null;
+    const q = variantQty(e), k = q.normal ? 'normal' : q.reverse ? 'reverse' : 'holo';
+    return setVariantQty(e, k, q[k] - 1);
+  }
+
   const api = {
+    scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,
     parseEUR, wishTarget, wishAlerts,
