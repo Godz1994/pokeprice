@@ -506,6 +506,7 @@
         ${days.length > 1 ? `<div style="margin-top:8px">${spark(days.map((k) => hist[k]), 300, 46)}<div class="small muted">Dal ${esc(days[0])}: <span class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</span></div></div>` : '<div class="small muted" style="margin-top:6px">Lo storico del valore si costruisce giorno dopo giorno, aprendo l’app.</div>'}
         ${mv.up.length || mv.down.length ? `<div class="mv"><div><b class="up">Salgono (vs 30g)</b>${mv.up.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div><div><b class="down">Scendono (vs 30g)</b>${mv.down.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div></div><div class="muted small">Solo carte da 1 € in su.</div>` : ''}
         <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></div>
+        <div class="lh">Le tue carte<span>dalla più preziosa</span></div>
         ${rows.map((id) => {
           const e = coll[id], c = cards[id] || e, p = priceOf(id);
           return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p * e.qty) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + ' cad.' : loading && staleSet.has(id) ? '…' : 'no prezzo'}</div></div></div>`;
@@ -544,7 +545,7 @@
     const draw = (loading) => {
       if (my !== nav || ctab !== 'wish') return;
       const tot = ids.reduce((s, id) => s + (priceOf(id) || 0), 0);
-      body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div></div>` +
+      body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div></div><div class="lh">Carte desiderate<span>${ids.length}</span></div>` +
         ids.map((id) => {
           const e = wish[id], c = cards[id] || e, p = priceOf(id);
           return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p) : '—'}</b></div></div>`;
