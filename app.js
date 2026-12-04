@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -491,6 +491,8 @@
     if (!ids.length) { body.innerHTML = '<div class="empty">La collezione è vuota.<br>Apri un set da “Set” e tocca le carte che hai.</div>'; return; }
     const my = nav;
     const nm = (id) => (cards[id] && cards[id].name) || coll[id].name || id;
+    const stale = ids.filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
+    const staleSet = new Set(stale); let first = true;
     const draw = (loading) => {
       if (my !== nav || tab !== 'coll' || ctab !== 'own') return;
       const t = totalValue(coll, cards);
@@ -499,20 +501,20 @@
       const d = first ? pct(t.total, first) : null;
       const mv = movers(coll, cards);
       const rows = ids.slice().sort((a, b) => (priceOf(b) || 0) * coll[b].qty - (priceOf(a) || 0) * coll[a].qty);
-      body.innerHTML = `<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)</div><div class="big">${fmtEUR(t.total)}</div>
-        <div class="small muted">${t.copies} carte · ${ids.length} diverse${t.missing ? ` · ${t.missing} senza prezzo` : ''}${loading ? ' · aggiorno…' : ''}</div>
+      body.innerHTML = `<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)</div><div class="big">${loading && stale.length && !t.total ? '<i class="skb bigsk"></i>' : fmtEUR(t.total)}</div>
+        <div class="small muted">${t.copies} carte · ${ids.length} diverse${t.missing && !(loading && stale.length) ? ` · ${t.missing} senza prezzo` : ''}${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div>
         ${days.length > 1 ? `<div style="margin-top:8px">${spark(days.map((k) => hist[k]), 300, 46)}<div class="small muted">Dal ${esc(days[0])}: <span class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</span></div></div>` : '<div class="small muted" style="margin-top:6px">Lo storico del valore si costruisce giorno dopo giorno, aprendo l’app.</div>'}
         ${mv.up.length || mv.down.length ? `<div class="mv"><div><b class="up">Salgono (vs 30g)</b>${mv.up.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div><div><b class="down">Scendono (vs 30g)</b>${mv.down.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div></div><div class="muted small">Solo carte da 1 € in su.</div>` : ''}
         <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></div>
         ${rows.map((id) => {
           const e = coll[id], c = cards[id] || e, p = priceOf(id);
-          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}</span></div><div class="p"><b>${p !== null ? fmtEUR(p * e.qty) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + ' cad.' : 'no prezzo'}</div></div></div>`;
+          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p * e.qty) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + ' cad.' : loading && staleSet.has(id) ? '…' : 'no prezzo'}</div></div></div>`;
         }).join('')}`;
       $('#csv').onclick = exportCSV;
       body.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
+      if (first) { first = false; rowsIn(body); }
     };
     draw(true);
-    const stale = ids.filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
     const r = await pool(stale, (id) => getCard(id), 6);
     flushCards();
     if (my !== nav || tab !== 'coll' || ctab !== 'own') return;
@@ -523,6 +525,8 @@
     }
     if (r.fail) toast(`${r.fail} carte senza risposta`);
   }
+  // v15: righe della collezione che entrano a cascata solo al primo disegno
+  function rowsIn(el) { el.classList.add('rani'); setTimeout(() => el.classList.remove('rani'), 900); }
   function exportCSV() {
     const lines = ['id;nome;set;quantita;condizione;prezzo_eur;totale_eur'];
     for (const [id, e] of Object.entries(coll)) {
@@ -535,18 +539,21 @@
     const ids = Object.keys(wish); const body = $('#cbody');
     if (!ids.length) { body.innerHTML = '<div class="empty">Nessuna carta nei desideri.<br>Apri una carta e premi “☆ Desideri”.</div>'; return; }
     const my = nav;
-    const draw = () => {
+    const stale = ids.filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
+    const staleSet = new Set(stale); let first = true;
+    const draw = (loading) => {
       if (my !== nav || ctab !== 'wish') return;
       const tot = ids.reduce((s, id) => s + (priceOf(id) || 0), 0);
-      body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte</div></div>` +
+      body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div></div>` +
         ids.map((id) => {
           const e = wish[id], c = cards[id] || e, p = priceOf(id);
-          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p"><b>${p !== null ? fmtEUR(p) : '—'}</b></div></div>`;
+          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p) : '—'}</b></div></div>`;
         }).join('');
       body.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
+      if (first) { first = false; rowsIn(body); }
     };
-    draw();
-    pool(ids.filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL)), (id) => getCard(id), 6).then(() => { flushCards(); draw(); });
+    draw(true);
+    pool(stale, (id) => getCard(id), 6).then(() => { flushCards(); draw(false); });
   }
   function collBackup() {
     $('#cbody').innerHTML = `<div class="summary"><b>Backup e trasferimento</b>
@@ -587,7 +594,7 @@
   const chg = (p) => `<span class="${p === null ? '' : p >= 0 ? 'up' : 'down'}">${fmtPct(p)}</span>`;
   const VAR_LABEL = { normal: 'Normale', reverse: 'Reverse', holo: 'Holo', firstEdition: '1ª edizione', wPromo: 'W Promo' };
 
-  function openSheet(html) { $('#pane').innerHTML = html; $('#sheet').classList.add('open'); $('#pane').scrollTop = 0; }
+  function openSheet(html) { resetDrag(); $('#pane').innerHTML = html; $('#sheet').classList.add('open'); $('#pane').scrollTop = 0; }
   function closeSheet() {
     $('#sheet').classList.remove('open');
     if (tab === 'coll') viewColl();
@@ -598,6 +605,40 @@
     });
   }
   $('#sheet .bg').onclick = closeSheet;
+
+  // v15: su telefono la scheda si chiude trascinandola in giù (solo se è già in cima).
+  const pane = $('#pane'), sbg = $('#sheet .bg');
+  let drag = null;
+  function resetDrag() { drag = null; pane.style.transform = ''; pane.style.transition = ''; pane.style.animation = ''; sbg.style.opacity = ''; }
+  pane.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1 || pane.scrollTop > 0 || e.target.closest('input,select,textarea,.qty')) { drag = null; return; }
+    drag = { y: e.touches[0].clientY, x: e.touches[0].clientX, t: performance.now(), dy: 0, on: false };
+  }, { passive: true });
+  pane.addEventListener('touchmove', (e) => {
+    if (!drag) return;
+    const dy = e.touches[0].clientY - drag.y, dx = e.touches[0].clientX - drag.x;
+    if (!drag.on) {
+      if (dy < 8 || Math.abs(dx) > dy || pane.scrollTop > 0) { if (dy < -4 || Math.abs(dx) > 12) drag = null; return; }
+      drag.on = true; pane.style.animation = 'none'; pane.style.transition = 'none';
+    }
+    if (e.cancelable) e.preventDefault();
+    drag.dy = Math.max(0, dy); drag.v = drag.dy / Math.max(1, performance.now() - drag.t);
+    pane.style.transform = `translateY(${drag.dy}px)`;
+    sbg.style.opacity = String(Math.max(0.2, 1 - drag.dy / (pane.offsetHeight || 600)));
+  }, { passive: false });
+  pane.addEventListener('touchend', () => {
+    if (!drag || !drag.on) { drag = null; return; }
+    const close = sheetDrag(drag.dy, drag.v, pane.offsetHeight);
+    const still = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    pane.style.transition = still ? 'none' : 'transform .22s cubic-bezier(.2,.8,.2,1)';
+    sbg.style.transition = still ? 'none' : 'opacity .22s ease';
+    if (close) {
+      pane.style.transform = 'translateY(100%)'; sbg.style.opacity = '0';
+      setTimeout(() => { closeSheet(); resetDrag(); sbg.style.transition = ''; }, still ? 0 : 220);
+    } else { pane.style.transform = ''; sbg.style.opacity = ''; setTimeout(() => { sbg.style.transition = ''; }, 240); }
+    drag = null;
+  });
+  pane.addEventListener('touchcancel', () => { if (drag && drag.on) resetDrag(); drag = null; });
 
   async function openCard(id, force) {
     openSheet(skeleton('sheet', 1, 'Carico prezzi…'));
@@ -700,17 +741,17 @@
     x.putImageData(im, 0, 0); return c;
   }
   async function readPhoto(file, status) {
-    status('Preparo la foto…');
+    status('Preparo la foto…', 'prep');
     const pr = await prepImage(file);
-    const prev = $('#scanPrev'); if (prev) { pr.full.style.cssText = 'width:100%;height:170px;object-fit:contain;background:#0e1424;border-radius:12px;margin-top:10px'; prev.replaceChildren(pr.full); }
-    status('Carico il lettore (la prima volta può volerci un po’)…');
+    const prev = $('#scanPrev'); if (prev) { pr.full.style.cssText = 'width:100%;height:170px;object-fit:contain;background:#0e1424;border-radius:12px;margin-top:10px'; prev.replaceChildren(pr.full); prev.classList.add('reading'); }
+    status('Carico il lettore (la prima volta può volerci un po’)…', 'load');
     const T = await loadTesseract(), w = await T.createWorker('eng'), out = {};
     try {
-      const step = async (k, psm, label) => { status(`Leggo ${label}…`); await w.setParameters({ tessedit_pageseg_mode: psm }); const r = await w.recognize(enhance(pr[k])); out[k] = (r && r.data && r.data.text) || ''; };
+      const step = async (k, psm, label) => { status(`Leggo ${label}…`, k); await w.setParameters({ tessedit_pageseg_mode: psm }); const r = await w.recognize(enhance(pr[k])); out[k] = (r && r.data && r.data.text) || ''; };
       await step('bottom', '6', 'il numero');
       await step('top', '6', 'il nome');
       if (!parseCollector(out.bottom)) await step('full', '3', 'la carta intera');
-    } finally { try { await w.terminate(); } catch {} }
+    } finally { try { await w.terminate(); } catch {} const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); }
     return out;
   }
 
@@ -748,18 +789,26 @@
       <p class="small muted">Inquadra la carta intera, ben illuminata e dritta, con il numero in basso (es. 025/165) ben visibile.</p>
       <div class="tools"><label class="btn">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" hidden></label>
         <label class="btn sec">Scegli immagine<input type="file" accept="image/*" id="pick" hidden></label></div>
-      <div id="scanStatus" class="muted small"></div><div id="scanPrev"></div></div>
+      <div class="scanbar" id="scanBar" hidden><i></i></div><div id="scanStatus" class="muted small" aria-live="polite"></div><div id="scanPrev"></div></div>
       <div class="summary"><b>Oppure cerca per numero</b>
         <p class="small muted">Se la lettura sbaglia, correggi qui. Numero e totale bastano: il totale identifica il set.</p>
         <div class="tools"><input class="filter" id="sn" placeholder="Numero (es. 025)" inputmode="text" style="flex:1 1 40%">
           <input class="filter" id="stt" placeholder="Totale (es. 165)" inputmode="numeric" style="flex:1 1 40%">
           <input class="filter" id="snm" placeholder="Nome (facoltativo)" style="flex:1 1 100%"><button class="btn small" id="sgo">Cerca</button></div></div>
       <div id="scanRes"></div><div id="scanLog"></div>`;
-    const status = (m) => { const e = $('#scanStatus'); if (e) e.textContent = m; };
+    // v15: messaggio + barra di avanzamento per fase (stage). Senza fase la barra resta com'è; 'err' la nasconde.
+    const status = (m, stage) => {
+      const e = $('#scanStatus'); if (e) e.textContent = m;
+      const b = $('#scanBar'); if (!b || !stage) return;
+      if (stage === 'err') { b.hidden = true; return; }
+      b.hidden = false; b.classList.toggle('end', stage === 'done');
+      b.firstChild.style.width = Math.round(scanProgress(stage) * 100) + '%';
+      if (stage === 'done') setTimeout(() => { if (b.classList.contains('end')) b.hidden = true; }, 1200);
+    };
     const onFile = async (e) => {
       const f = e.target.files[0]; e.target.value = ''; if (!f) return;
       try { handleScan(await readPhoto(f, status), status); }
-      catch (err) { status('Lettura non riuscita: ' + (err.message || err) + '. Usa la ricerca per numero qui sotto.'); }
+      catch (err) { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); status('Lettura non riuscita: ' + (err.message || err) + '. Usa la ricerca per numero qui sotto.', 'err'); }
     };
     $('#shot').onchange = onFile; $('#pick').onchange = onFile;
     $('#sgo').onclick = () => {
@@ -778,12 +827,14 @@
     if (sn && info) sn.value = info.kind === 'promo' ? info.prefix + info.num : (info.prefix || '') + info.num;
     if (stt) stt.value = info && info.kind === 'num' ? info.total : '';
     if (snm) snm.value = name;
+    if (status) status('', 'search');
     if (status) status(info ? `Letto: ${info.kind === 'promo' ? info.prefix + ' ' + info.num : info.prefix + info.num + '/' + info.totalPrefix + info.total}${name ? ' · nome: ' + name : ''}` : 'Numero non letto: controlla la foto o scrivilo qui sotto.');
     await runScan({ info, name, text: all });
+    if (status) status($('#scanStatus') ? $('#scanStatus').textContent : '', 'done');
   }
   async function runScan(q) {
     const box = $('#scanRes'); if (!box) return;
-    const my = nav; box.innerHTML = '<div class="empty">Cerco la carta…</div>';
+    const my = nav; box.innerHTML = skeleton('rows', 3, 'Cerco la carta…');
     try {
       if (!q.info && !q.name) { box.innerHTML = '<div class="empty">Non ho letto né il numero né il nome.<br>Prova una foto più ravvicinata o usa la ricerca per numero.</div>'; return; }
       const cands = await lookupCard(q);

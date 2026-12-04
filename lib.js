@@ -431,8 +431,18 @@
     return wrap(`<div class="grid">${Array.from({ length: k }, () => '<div class="skc"><i class="skb img"></i><i class="skb"></i><i class="skb sm"></i></div>').join('')}</div>`);
   }
 
+  // v15: avanzamento dello scanner (0..1) per fase. Solo indicativo: non misura il lavoro reale del lettore.
+  const SCAN_STAGES = { prep: 0.08, load: 0.22, bottom: 0.45, top: 0.68, full: 0.85, search: 0.94, done: 1 };
+  function scanProgress(stage) { return Object.prototype.hasOwnProperty.call(SCAN_STAGES, stage) ? SCAN_STAGES[stage] : 0; }
+  // v15: chiusura della scheda trascinandola in giù. dy = spostamento (px), v = velocità (px/ms), h = altezza scheda.
+  function sheetDrag(dy, v, h) {
+    if (!(dy > 0)) return false;
+    const lim = Math.min(140, Math.max(60, (+h || 0) * 0.25));
+    return dy >= lim || (dy >= 40 && +v >= 0.6);
+  }
+
   const api = {
-    slideIndex, swipeDir, skeleton,
+    slideIndex, swipeDir, skeleton, scanProgress, sheetDrag,
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,

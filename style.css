@@ -59,8 +59,8 @@ nav button.on{color:var(--acc)}
 #sheet .bg{position:absolute;inset:0;background:rgba(0,0,0,.6)}
 #sheet .pane{position:absolute;left:0;right:0;bottom:0;max-height:92vh;overflow:auto;background:var(--bg);
   border-radius:20px 20px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom));max-width:720px;margin:0 auto}
-.pane .top{display:flex;gap:14px}
-.pane .top img{width:42%;max-width:220px;border-radius:10px;align-self:flex-start}
+.pane .top,#scanRes .top{display:flex;gap:14px}
+.pane .top img,#scanRes .top img{width:42%;max-width:220px;border-radius:10px;align-self:flex-start}
 .price{font-size:32px;font-weight:800}
 .kv{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:12px 0}
 .kv div{background:var(--panel);border-radius:10px;padding:8px 10px}
@@ -106,7 +106,7 @@ hr{border:0;border-top:1px solid var(--line);margin:14px 0}
 .condrow{margin:12px 0}.conds{display:flex;gap:6px;flex-wrap:wrap;margin:6px 0 4px}
 .conds .cond{border:0;cursor:pointer;font-size:13px;padding:8px 10px;opacity:.4}
 .conds .cond.on{opacity:1;outline:2px solid #fff;outline-offset:1px}
-.pane .top .ph{width:42%;max-width:220px;align-self:flex-start;border-radius:10px}
+.pane .top .ph,#scanRes .top .ph{width:42%;max-width:220px;align-self:flex-start;border-radius:10px}
 .ph{padding:4px;text-align:center}
 .qty .btn.wish{width:auto;font-size:14px;padding:0 14px;white-space:nowrap}
 .tag{display:inline-block;font-size:10px;font-weight:700;padding:1px 4px;border-radius:4px;background:var(--panel2);color:var(--mut);vertical-align:middle}
@@ -293,3 +293,27 @@ nav button b{transition:transform .25s cubic-bezier(.2,.8,.2,1.3)}
 .skr div{flex:1}.skr .skb{margin:0 0 6px;width:70%}.skr .skb.sm{width:40%;margin:0}
 .skt{display:flex;gap:14px;margin-top:40px}.skt .skb.img{width:42%;max-width:220px;flex:none;border-radius:10px}.skt div{flex:1}.skt .skb{margin:0 0 8px;width:80%}
 .skr .skb.lg{width:56px;height:34px;margin:0}
+/* v15: collezione che si aggiorna, barra dello scanner, maniglia della scheda */
+.upd{color:var(--mut)}
+.row .p.ld b,.row .p.ld .small{opacity:.45}
+.row .p.ld b{display:inline-block;min-width:58px}
+.summary .skb.bigsk{width:150px;height:30px;margin:6px 0 4px;border-radius:8px}
+@media (prefers-reduced-motion:no-preference){.skb.bigsk{background:linear-gradient(90deg,var(--panel2) 0%,#2b3a5e 45%,var(--panel2) 90%);background-size:220% 100%;animation:shim 1.3s linear infinite}}
+.scanbar{height:4px;border-radius:99px;background:var(--panel2);overflow:hidden;margin:10px 0 6px}
+.scanbar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffcb05,#ffe680)}
+.scanbar.end i{background:#3ddc97}
+#scanPrev{position:relative}
+#sheet .pane::before{content:"";display:block;width:40px;height:5px;border-radius:99px;background:var(--line);margin:-4px auto 8px}
+@media(min-width:900px){#sheet .pane::before{display:none}}
+@media (prefers-reduced-motion:no-preference){
+  .upd::after{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:#ffcb05;margin-left:6px;vertical-align:middle;animation:blink 1s ease-in-out infinite}
+  .row .p.ld b{background:linear-gradient(90deg,var(--panel2) 0%,#2b3a5e 45%,var(--panel2) 90%);background-size:220% 100%;animation:shim 1.3s linear infinite;border-radius:6px;color:transparent;opacity:1}
+  .rani>.row{animation:tin .4s cubic-bezier(.2,.7,.2,1) both}
+  .rani>.row:nth-of-type(2){animation-delay:40ms}.rani>.row:nth-of-type(3){animation-delay:80ms}.rani>.row:nth-of-type(4){animation-delay:120ms}
+  .rani>.row:nth-of-type(5){animation-delay:160ms}.rani>.row:nth-of-type(n+6){animation-delay:200ms}
+  .scanbar i{transition:width .5s cubic-bezier(.2,.7,.2,1);background-size:200% 100%;background-image:linear-gradient(90deg,#ffcb05,#fff1a8,#ffcb05);animation:shim 1.4s linear infinite}
+  .scanbar.end i{animation:none;background:#3ddc97}
+  #scanPrev.reading::after{content:"";position:absolute;left:6%;right:6%;top:10px;height:3px;border-radius:99px;background:#ffcb05;box-shadow:0 0 14px 3px rgba(255,203,5,.55);animation:scanl 1.6s ease-in-out infinite alternate}
+}
+@keyframes blink{0%,100%{opacity:.25}50%{opacity:1}}
+@keyframes scanl{from{top:14px}to{top:calc(100% - 8px)}}

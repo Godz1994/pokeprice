@@ -56,4 +56,7 @@ t('link Cardmarket con condizione', ()=>{ assert.strictEqual(PP.cardmarketUrl('P
 // v14 skeleton
 t('skeleton: griglia, righe, scheda', ()=>{ const g=PP.skeleton('grid',6); assert.strictEqual((g.match(/class="skc"/g)||[]).length,6); assert(/aria-busy="true"/.test(g)); assert.strictEqual((PP.skeleton('rows',4).match(/class="skr"/g)||[]).length,4); assert(/class="skt"/.test(PP.skeleton('sheet'))); });
 t('skeleton: limiti ed etichetta pulita', ()=>{ assert.strictEqual((PP.skeleton('grid',999).match(/class="skc"/g)||[]).length,48); assert.strictEqual((PP.skeleton('grid',-3).match(/class="skc"/g)||[]).length,1); assert(!/<b>/.test(PP.skeleton('grid',1,'<b>x</b>'))); assert(/Cerco/.test(PP.skeleton('grid',1,'Cerco…'))); });
-console.log('OK', n, 'test passati (v14)');
+// v15 scanner e scheda
+t('scanProgress: fasi in ordine', ()=>{ const k=['prep','load','bottom','top','full','search','done'].map(PP.scanProgress); k.forEach((x,i)=>{ if(i) assert(x>k[i-1]); }); assert.strictEqual(PP.scanProgress('done'),1); assert.strictEqual(PP.scanProgress('zzz'),0); assert.strictEqual(PP.scanProgress('toString'),0); });
+t('sheetDrag: chiude solo con trascinamento deciso', ()=>{ assert(!PP.sheetDrag(30,0.2,700)); assert(PP.sheetDrag(150,0.1,700)); assert(PP.sheetDrag(50,0.9,700)); assert(!PP.sheetDrag(-200,2,700)); assert(!PP.sheetDrag(NaN,1,700)); assert(PP.sheetDrag(65,0,200)); assert(!PP.sheetDrag(55,0,200)); });
+console.log('OK', n, 'test passati (v15)');
