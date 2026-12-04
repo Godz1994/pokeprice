@@ -397,6 +397,7 @@
       if (typeof e.setName === 'string') r.setName = e.setName.slice(0, 80);
       if (COND_IDS.includes(e.cond)) r.cond = e.cond;
       if (e.v && typeof e.v === 'object') { const q = variantQty({ qty: r.qty, v: e.v }); if (q.reverse || q.holo) r.v = q; }
+      const b = parseEUR(e.buy); if (b !== null) r.buy = b; // v24: prezzo di acquisto per copia
     }
     return r;
   }
@@ -423,16 +424,18 @@
   function fromBase64(s) { return decodeURIComponent(escape(atob(s))); }
 
   function toCode(state) {
-    const c = {}; const k = {}; const v = {};
+    const c = {}; const k = {}; const v = {}; const b = {};
     for (const [id, e] of Object.entries(state.coll)) {
       c[id] = e.qty; if (e.cond && e.cond !== DEFAULT_COND) k[id] = e.cond;
       const q = variantQty(e); if (q.reverse || q.holo) v[id] = [q.reverse, q.holo];
+      const bb = buyOf(e); if (bb !== null) b[id] = bb;
     }
     const o = { c, w: Object.keys(state.wish || {}) };
     const t = {}; for (const [id, e] of Object.entries(state.wish || {})) { const x = wishTarget(e); if (x !== null) t[id] = x; }
     if (Object.keys(k).length) o.k = k;
     if (Object.keys(t).length) o.t = t; // soglie avviso prezzo dei desideri
     if (Object.keys(v).length) o.v = v; // [reverse, holo]; il resto è Normale
+    if (Object.keys(b).length) o.b = b; // v24: prezzo di acquisto per copia (€)
     return toBase64(JSON.stringify(o));
   }
   function parseBackup(text) {
@@ -449,6 +452,7 @@
       if (!coll[id] || !Array.isArray(a)) continue;
       const q = variantQty({ qty: coll[id].qty, v: { reverse: a[0], holo: a[1] } }); if (q.reverse || q.holo) coll[id].v = q;
     }
+    if (obj.b && typeof obj.b === 'object' && !Array.isArray(obj.b)) for (const [id, x] of Object.entries(obj.b)) { const n = parseEUR(x); if (coll[id] && n !== null) coll[id].buy = n; }
     const wish = cleanMap(obj.wish || obj.w, false);
     if (obj.t && typeof obj.t === 'object' && !Array.isArray(obj.t)) for (const [id, v] of Object.entries(obj.t)) { const x = parseEUR(v); if (wish[id] && x !== null) wish[id].target = x; }
     return { coll, wish, hist };
@@ -569,6 +573,7 @@
           if (!ID_RE.test(id)) { out.push({ line, raw, bad: true }); continue; }
           const e = { line, raw, id, qty: cnt(get('quantita') || 1) || 1, name: get('nome') };
           const cd = get('condizione').toUpperCase(); if (COND_IDS.includes(cd)) e.cond = cd;
+          const bu = parseEUR(get('acquisto_eur')); if (bu !== null) e.buy = bu; // v24
           if (cols.includes('reverse') || cols.includes('holo')) {
             const r = cnt(get('reverse')), h = cnt(get('holo'));
             if (r || h) { const q = variantQty({ qty: e.qty, v: { reverse: r, holo: h } }); e.v = q; }
@@ -607,6 +612,7 @@
     if (!had && item.cond && item.cond !== DEFAULT_COND) r.cond = item.cond;
     if (had && r.v) { const q = variantQty(prev); q.normal += qty - had; r.v = q; }
     else if (!had && item.v && (item.v.reverse || item.v.holo)) r.v = { ...variantQty({ qty, v: item.v }) };
+    if (!had && parseEUR(item.buy) !== null) r.buy = parseEUR(item.buy);
     return r;
   }
 
@@ -735,7 +741,59 @@
   // Ruotare solo se la stima è chiara: almeno `min` gradi, non oltre `max`, guadagno netto e abbastanza bordi.
   const deskewDeg = (r, min = 0.75, max = 10) => (r && Math.abs(r.deg) >= min && Math.abs(r.deg) <= max && r.gain >= 1.08 && r.n >= 200 ? r.deg : 0);
 
+  /* ---------- v24: prezzo di acquisto, guadagno/perdita ---------- */
+  // `buy` = prezzo pagato per UNA copia in € (facoltativo). Guadagno = valore Cardmarket della voce − buy × copie.
+  const buyOf = (e) => (e && typeof e === 'object' ? parseEUR(e.buy) : null);
+  function entryGain(e, value) {
+    const b = buyOf(e);
+    if (b === null || typeof value !== 'number' || !isFinite(value) || !(e.qty > 0)) return null;
+    const cost = Math.round(b * e.qty * 100) / 100;
+    return { cost, value, gain: value - cost, pct: pct(value, cost) };
+  }
+  // Totale solo sulle carte che hanno sia il prezzo di acquisto sia il valore. valueOf(id) -> € o null
+  function collGain(coll, valueOf) {
+    let cost = 0, value = 0, n = 0, noVal = 0;
+    for (const [id, e] of Object.entries(coll || {})) {
+      const g = entryGain(e, buyOf(e) === null ? null : valueOf(id));
+      if (g) { cost += g.cost; value += g.value; n++; } else if (buyOf(e) !== null) noVal++;
+    }
+    cost = Math.round(cost * 100) / 100;
+    return n ? { n, noVal, cost, value, gain: value - cost, pct: pct(value, cost) } : { n: 0, noVal };
+  }
+
+  /* ---------- v24: ricerca, filtro per set e ordinamento in Collezione ---------- */
+  const fold = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const COLL_SORTS = [
+    { id: 'value', label: 'Valore ↓' }, { id: 'gain', label: 'Guadagno ↓' },
+    { id: 'name', label: 'Nome A–Z' }, { id: 'set', label: 'Set' },
+  ];
+  // info(id) -> { name, setName, value (€|null), gain (€|null) }. Restituisce gli id da mostrare, nell'ordine.
+  function collRows(ids, opt, info) {
+    const words = fold(opt && opt.q).split(/\s+/).filter(Boolean), set = (opt && opt.set) || '';
+    const rows = ids.map((id) => ({ id, ...info(id) })).filter((r) => {
+      if (set && r.setName !== set) return false;
+      const hay = fold(`${r.name} ${r.setName} ${r.id}`);
+      return words.every((w) => hay.includes(w));
+    });
+    const byName = (a, b) => String(a.name).localeCompare(String(b.name), 'it') || a.id.localeCompare(b.id);
+    const num = (k) => (a, b) => { const x = a[k], y = b[k]; const nx = typeof x !== 'number', ny = typeof y !== 'number'; if (nx || ny) return nx - ny || byName(a, b); return y - x || byName(a, b); };
+    const sorts = { value: num('value'), gain: num('gain'), name: byName,
+      set: (a, b) => String(a.setName).localeCompare(String(b.setName), 'it') || a.id.localeCompare(b.id, 'en', { numeric: true }) };
+    return rows.sort(sorts[opt && opt.sort] || sorts.value).map((r) => r.id);
+  }
+  const collSets = (ids, setOf) => [...new Set(ids.map(setOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
+
+  /* ---------- v24: immagine da condividere ---------- */
+  // Accorcia un testo con "…" finché measure(testo) <= max (measure = larghezza in px, es. ctx.measureText).
+  function fitText(text, max, measure) {
+    let t = String(text ?? '');
+    if (measure(t) <= max) return t;
+    while (t.length > 1 && measure(t + '…') > max) t = t.slice(0, -1);
+    return t.trimEnd() + '…';
+  }
+
   const api = {
+    buyOf, entryGain, collGain, fold, COLL_SORTS, collRows, collSets, fitText,
     liveFrame, CARD_RATIO, skewAngle, deskewDeg,
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,

@@ -455,3 +455,17 @@ body.nolive-scroll{overflow:hidden}
 @keyframes lpulse{0%,100%{opacity:1}50%{opacity:.45}}
 @media (prefers-reduced-motion:no-preference){.live{animation:lin .2s ease-out}.live.out{opacity:0;transition:opacity .2s}.lframe i{animation:lpulse 1.8s ease-in-out infinite}}
 @media (prefers-reduced-motion:reduce){.live.flash::after{animation:none}}
+/* v24: ricerca/filtri in Collezione, guadagno, condividi */
+.ctools{display:flex;flex-direction:column;gap:8px;margin:4px 0 2px}
+.ctools .filter{padding:10px 12px;font-size:16px}
+.cts{display:flex;gap:8px}
+.cts select{flex:1;min-width:0;padding:8px 10px;border-radius:10px;font-size:14px;text-overflow:ellipsis}
+.cts select#csort{flex:0 0 auto}
+@media(min-width:700px){.ctools{flex-direction:row;align-items:center}.ctools .filter{flex:1}.cts{flex:none}.cts select{max-width:240px}}
+.summary .gain{margin-top:10px;padding-top:10px;border-top:1px solid var(--line);font-variant-numeric:tabular-nums}
+.row .gn{font-weight:700;font-variant-numeric:tabular-nums}
+.buyrow .bumsg b{font-variant-numeric:tabular-nums}
+.cmrow{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap}
+.cmrow .cmlink{margin:0}
+.shr{display:inline-flex;align-items:center;gap:6px}
+.shr .ico{width:16px;height:16px}
