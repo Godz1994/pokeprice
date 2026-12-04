@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -878,8 +878,70 @@
   const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js';
   let scanLog = [], scanOnFile = null, scanBest = null;
   // v21: bottone "Scansiona la prossima" = etichetta con il campo foto dentro (su iPhone apre la fotocamera solo così, al tocco)
-  const nextBtn = (cls = '') => `<label class="btn ${cls}">📷 Scansiona la prossima<input type="file" accept="image/*" capture="environment" class="nxt" hidden></label>`;
-  const bindNext = (root) => root && root.querySelectorAll('input.nxt').forEach((i) => (i.onchange = (e) => scanOnFile && scanOnFile(e, true)));
+  // v22: se l'ultima foto è stata fatta con l'inquadratura dal vivo, "Scansiona la prossima" riapre quella
+  const nextBtn = (cls = '') => liveUsed && canLive() ? `<button class="btn ${cls} nxl">🎯 Scansiona la prossima</button>`
+    : `<label class="btn ${cls}">📷 Scansiona la prossima<input type="file" accept="image/*" capture="environment" class="nxt" hidden></label>`;
+  const bindNext = (root) => { if (!root) return;
+    root.querySelectorAll('input.nxt').forEach((i) => (i.onchange = (e) => scanOnFile && scanOnFile(e, true)));
+    root.querySelectorAll('button.nxl').forEach((b) => (b.onclick = () => openLive(true))); };
+
+  /* v22: inquadratura dal vivo – anteprima della fotocamera con la cornice della carta; lo scatto prende solo
+     la zona della cornice (con un piccolo margine). Se il browser non la permette resta il campo foto. */
+  let liveUsed = false, liveCtl = null, scanOnBlob = null;
+  const canLive = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+  function closeLive() { if (liveCtl) liveCtl(); }
+  async function openLive(next) {
+    if (liveCtl || !canLive()) return;
+    const ov = document.createElement('div'); ov.className = 'live'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Inquadra la carta');
+    ov.innerHTML = `<video playsinline muted autoplay></video><div class="lmask"></div><div class="lframe"><i></i><i></i><i></i><i></i><span class="lnum">025/165</span></div>
+      <p class="lhint" aria-live="polite">Avvio la fotocamera…</p>
+      <div class="lbar"><button class="btn sec small lx">Chiudi</button><button class="lshot" aria-label="Scatta" disabled><span></span></button><button class="btn sec small ltorch" hidden aria-pressed="false">💡 Luce</button></div>`;
+    document.body.appendChild(ov); document.body.classList.add('nolive-scroll');
+    const video = ov.querySelector('video'), fr = ov.querySelector('.lframe'), hint = ov.querySelector('.lhint'), shot = ov.querySelector('.lshot');
+    let stream = null, done = false, geo = null;
+    const place = () => {
+      const r = ov.getBoundingClientRect(), hb = hint.getBoundingClientRect(), bb = ov.querySelector('.lbar').getBoundingClientRect();
+      geo = liveFrame(video.videoWidth || 1280, video.videoHeight || 720, r.width, r.height, 0.06, hb.bottom - r.top + 10, r.bottom - bb.top);
+      if (!geo) return; const f = geo.frame; fr.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`;
+    };
+    const onKey = (e) => { if (e.key === 'Escape') close(); };
+    const onVis = () => { if (document.hidden) close(); };
+    function close() {
+      if (done) return; done = true; liveCtl = null;
+      if (stream) stream.getTracks().forEach((t) => t.stop());
+      removeEventListener('resize', place); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis);
+      document.body.classList.remove('nolive-scroll'); ov.classList.add('out');
+      setTimeout(() => ov.remove(), calm() ? 0 : 200);
+    }
+    liveCtl = close;
+    addEventListener('resize', place); addEventListener('keydown', onKey); document.addEventListener('visibilitychange', onVis);
+    ov.querySelector('.lx').onclick = close; place();
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+    } catch (err) {
+      close(); toast(err && err.name === 'NotAllowedError' ? 'Permesso fotocamera negato: usa “Scatta foto”' : 'Fotocamera non disponibile: usa “Scatta foto”');
+      return;
+    }
+    if (done) { stream.getTracks().forEach((t) => t.stop()); return; }
+    video.srcObject = stream;
+    try { await video.play(); } catch {}
+    const ready = () => { place(); shot.disabled = false; hint.textContent = 'Allinea la carta alla cornice, con il numero in basso leggibile'; shot.focus && shot.focus(); };
+    if (video.videoWidth) ready(); else video.addEventListener('loadedmetadata', ready, { once: true });
+    // luce (torcia) solo dove il browser la offre
+    const track = stream.getVideoTracks()[0], caps = track && track.getCapabilities ? track.getCapabilities() : {};
+    if (caps && caps.torch) {
+      const tb = ov.querySelector('.ltorch'); tb.hidden = false;
+      tb.onclick = async () => { const on = tb.getAttribute('aria-pressed') !== 'true'; try { await track.applyConstraints({ advanced: [{ torch: on }] }); tb.setAttribute('aria-pressed', String(on)); } catch {} };
+    }
+    shot.onclick = () => {
+      if (!geo || !video.videoWidth) return; place();
+      const s = geo.src, k = Math.min(2.5, Math.max(1, 1000 / s.w)); // ritagli piccoli ingranditi: aiuta l'OCR sul numero
+      const c = mkCanvas(Math.round(s.w * k), Math.round(s.h * k)), cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high';
+      cx.drawImage(video, s.x, s.y, s.w, s.h, 0, 0, c.width, c.height);
+      ov.classList.add('flash'); shot.disabled = true;
+      c.toBlob((b) => { close(); if (b && scanOnBlob) { liveUsed = true; scanOnBlob(b, next); } }, 'image/jpeg', 0.92);
+    };
+  }
   function loadTesseract() {
     if (window.Tesseract) return Promise.resolve(window.Tesseract);
     return new Promise((res, rej) => {
@@ -958,7 +1020,8 @@
   function viewScan() {
     view.innerHTML = `<div class="summary"><b>Scansiona una carta</b>
       <p class="small muted">Inquadra la carta intera, ben illuminata e dritta, con il numero in basso (es. 025/165) ben visibile.</p>
-      <div class="tools"><label class="btn">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" hidden></label>
+      ${canLive() ? '<button class="btn wide" id="live">🎯 Inquadra dal vivo</button>' : ''}
+      <div class="tools"><label class="btn${canLive() ? ' sec' : ''}">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" hidden></label>
         <label class="btn sec">Scegli immagine<input type="file" accept="image/*" id="pick" hidden></label></div>
       <div class="scanbar" id="scanBar" hidden><i></i></div><div id="scanStatus" class="muted small" aria-live="polite"></div><div id="scanPrev"></div></div>
       <div class="summary"><b>Oppure cerca per numero</b>
@@ -976,8 +1039,8 @@
       b.firstChild.style.width = Math.round(scanProgress(stage) * 100) + '%';
       if (stage === 'done') setTimeout(() => { if (b.classList.contains('end')) b.hidden = true; }, 1200);
     };
-    const onFile = async (e, next) => {
-      const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+    const onFile = (e, next) => { const f = e.target.files[0]; e.target.value = ''; if (f) { liveUsed = false; onImage(f, next); } };
+    const onImage = async (f, next) => {
       if (next) { // foto successiva: pulisco il risultato vecchio e torno in cima, dove si vede la lettura
         const r = $('#scanRes'); if (r) r.innerHTML = '';
         const top = view.querySelector('.summary'); if (top && top.scrollIntoView) top.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
@@ -986,6 +1049,7 @@
       catch (err) { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); status('Lettura non riuscita: ' + (err.message || err) + '. Usa la ricerca per numero qui sotto.', 'err'); }
     };
     scanOnFile = onFile; $('#shot').onchange = (e) => onFile(e); $('#pick').onchange = (e) => onFile(e);
+    scanOnBlob = onImage; const lv = $('#live'); if (lv) lv.onclick = () => openLive(false);
     $('#sgo').onclick = () => {
       const num = $('#sn').value.trim(), total = $('#stt').value.trim(), name = $('#snm').value.trim();
       if (!num && !name) return toast('Scrivi almeno il numero o il nome');

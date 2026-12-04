@@ -683,7 +683,27 @@
     return setVariantQty(e, k, q[k] - 1);
   }
 
+  // v22: inquadratura dal vivo. Cornice della carta (63×88 mm) al centro del riquadro video (ew×eh, mostrato con
+  // object-fit:cover) e zona corrispondente nel fotogramma della fotocamera (vw×vh). Con un margine `pad` (frazione)
+  // attorno alla cornice, così una carta un po' storta resta intera. null se le misure non sono valide.
+  const CARD_RATIO = 88 / 63;
+  // `top`/`bottom`: spazio occupato da scritta e bottoni, la cornice sta nel mezzo senza coprirli.
+  function liveFrame(vw, vh, ew, eh, pad = 0.06, top = 0, bottom = 0) {
+    if (![vw, vh, ew, eh].every((x) => typeof x === 'number' && isFinite(x) && x > 0)) return null;
+    const free = Math.max(eh * 0.5, eh - (top || 0) - (bottom || 0)), y0f = free < eh - (top || 0) - (bottom || 0) ? (eh - free) / 2 : (top || 0);
+    let fw = ew * 0.78, fh = fw * CARD_RATIO;
+    if (fh > free * 0.9) { fh = free * 0.9; fw = fh / CARD_RATIO; }
+    const frame = { x: (ew - fw) / 2, y: y0f + (free - fh) / 2, w: fw, h: fh };
+    const s = Math.max(ew / vw, eh / vh), ox = (ew - vw * s) / 2, oy = (eh - vh * s) / 2;
+    const px = fw * pad, py = fh * pad;
+    let x0 = (frame.x - px - ox) / s, y0 = (frame.y - py - oy) / s, x1 = (frame.x + fw + px - ox) / s, y1 = (frame.y + fh + py - oy) / s;
+    x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(vw, x1); y1 = Math.min(vh, y1);
+    const r = (v) => Math.round(v);
+    return { frame: { x: r(frame.x), y: r(frame.y), w: r(fw), h: r(fh) }, src: { x: r(x0), y: r(y0), w: Math.max(1, r(x1 - x0)), h: Math.max(1, r(y1 - y0)) } };
+  }
+
   const api = {
+    liveFrame, CARD_RATIO,
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,
