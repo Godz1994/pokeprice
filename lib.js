@@ -535,7 +535,83 @@
     return dy >= lim || (dy >= 40 && +v >= 0.6);
   }
 
+  /* ---------- v19: importazione da elenchi di testo ---------- */
+  // Celle di una riga CSV separata da ";" (virgolette doppie come nel nostro export)
+  function csvSplit(line) {
+    const out = []; let cur = '', q = false;
+    for (let i = 0; i < line.length; i++) {
+      const ch = line[i];
+      if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+      else if (ch === '"') q = true;
+      else if (ch === ';') { out.push(cur.trim()); cur = ''; }
+      else cur += ch;
+    }
+    out.push(cur.trim()); return out;
+  }
+  const LIST_MAX = 200;
+  const ID_RE = /^[A-Za-z0-9][A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)+$/;
+  // Un elenco incollato -> righe riconosciute. Formati: i nostri CSV (collezione e "mancanti", con intestazione)
+  // e testo libero, una carta per riga: "Pikachu 025/165", "025/165", "SVP 050", "SWSH074", nome da solo;
+  // quantità opzionale "2x …", "2 x …", "… x2", "… ×2". Righe vuote e commenti (#, //) ignorati.
+  // Ogni voce: { line, raw, qty, id? | info?, name, cond?, v? } oppure { line, raw, bad: true }.
+  function parseList(text) {
+    const lines = String(text || '').replace(/\r/g, '').split('\n');
+    const out = []; let cols = null;
+    for (let i = 0; i < lines.length && out.length < LIST_MAX; i++) {
+      const raw = lines[i].trim(); const line = i + 1;
+      if (!raw || /^(#|\/\/)/.test(raw)) continue;
+      if (raw.includes(';')) {
+        const cells = csvSplit(raw), low = cells.map((c) => c.toLowerCase());
+        if (low.includes('id') && (low.includes('nome') || low.includes('quantita'))) { cols = low; continue; } // intestazione
+        if (cols) {
+          const get = (k) => { const j = cols.indexOf(k); return j >= 0 ? cells[j] || '' : ''; };
+          const id = get('id');
+          if (!ID_RE.test(id)) { out.push({ line, raw, bad: true }); continue; }
+          const e = { line, raw, id, qty: cnt(get('quantita') || 1) || 1, name: get('nome') };
+          const cd = get('condizione').toUpperCase(); if (COND_IDS.includes(cd)) e.cond = cd;
+          if (cols.includes('reverse') || cols.includes('holo')) {
+            const r = cnt(get('reverse')), h = cnt(get('holo'));
+            if (r || h) { const q = variantQty({ qty: e.qty, v: { reverse: r, holo: h } }); e.v = q; }
+          }
+          out.push(e); continue;
+        }
+      }
+      let s = raw.replace(/;/g, ' ').replace(/\s+/g, ' '), qty = 1, m;
+      if ((m = s.match(/^(\d{1,3})\s?[x×]\s+(.+)$/i))) { qty = +m[1]; s = m[2]; }
+      else if ((m = s.match(/^(.+?)\s+[x×]\s?(\d{1,3})$/i))) { qty = +m[2]; s = m[1]; }
+      qty = cnt(qty) || 1;
+      let info = null, rest = s;
+      if ((m = s.match(/(^|[\s#(])([A-Z]{2,3})?(\d{1,3})\s*\/\s*([A-Z]{2,3})?(\d{1,3})(?![\d/])/i))) {
+        info = { kind: 'num', prefix: (m[2] || '').toUpperCase(), num: m[3], total: m[5], totalPrefix: (m[4] || '').toUpperCase() };
+        rest = (s.slice(0, m.index) + m[1] + s.slice(m.index + m[0].length));
+      } else if ((m = s.match(/(^|[\s#(])(SWSH|SVP|HGSS|MEP|SV|SM|XY|BW|DP|ME)\s?-?\s?(\d{1,4}[a-z]?)(?![\d])/i))) {
+        info = { kind: 'promo', prefix: m[2].toUpperCase(), num: m[3] };
+        rest = (s.slice(0, m.index) + m[1] + s.slice(m.index + m[0].length));
+      }
+      const name = rest.replace(/[()#·|,\-–]+/g, ' ').replace(/\s+/g, ' ').trim();
+      if (!info && (!/[a-zà-ü]{2}/i.test(name))) { out.push({ line, raw, bad: true }); continue; }
+      const e = { line, raw, qty, name };
+      if (info) e.info = info;
+      out.push(e);
+    }
+    return out;
+  }
+  // Voce della collezione dopo aver aggiunto una riga dell'elenco (le copie si sommano; condizione e varianti
+  // dell'elenco valgono solo se la carta non c'era già, per non cambiare quelle che l'utente ha impostato).
+  function addListEntry(prev, item, card) {
+    const base = prev && prev.qty > 0 ? { ...prev } : {};
+    const had = cnt(base.qty);
+    const qty = Math.min(999, had + (cnt(item.qty) || 1));
+    let r = { ...base, qty };
+    if (card) { r.name = card.name || r.name; if (card.image) r.image = card.image; if (card.setName) r.setName = card.setName; }
+    if (!had && item.cond && item.cond !== DEFAULT_COND) r.cond = item.cond;
+    if (had && r.v) { const q = variantQty(prev); q.normal += qty - had; r.v = q; }
+    else if (!had && item.v && (item.v.reverse || item.v.holo)) r.v = { ...variantQty({ qty, v: item.v }) };
+    return r;
+  }
+
   const api = {
+    parseList, addListEntry, csvSplit,
     parseEUR, wishTarget, wishAlerts,
     slideIndex, swipeDir, skeleton, scanProgress, sheetDrag,
     VARIANTS, VARIANT_LABEL, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue,

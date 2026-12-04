@@ -1,9 +1,9 @@
-/* PokéPrice v18 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v19 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -597,7 +597,11 @@
       <p class="small muted">Copia il codice qui, incollalo sull’altro dispositivo (anche via messaggio o nota). Contiene carte e quantità.</p>
       <button class="btn sec small" id="cc">Copia codice</button>
       <textarea id="ct" placeholder="Incolla qui un codice o il contenuto di un backup…"></textarea>
-      <div class="tools"><select id="im"><option value="merge">Unisci alla collezione attuale</option><option value="replace">Sostituisci la collezione</option></select><button class="btn small" id="ci">Importa</button></div></div>`;
+      <div class="tools"><select id="im"><option value="merge">Unisci alla collezione attuale</option><option value="replace">Sostituisci la collezione</option></select><button class="btn small" id="ci">Importa</button></div></div>
+      <div class="summary" id="lbox"><b>Incolla un elenco di carte</b>
+      <p class="small muted">Una carta per riga, con numero e totale come sono stampati: <code>Pikachu 025/165</code>, <code>2x 006/165</code>, <code>SVP 050</code>. Va bene anche il CSV esportato da PokéPrice. Prima di aggiungere ti mostro cosa ho trovato.</p>
+      <textarea id="lt" placeholder="Pikachu 025/165&#10;2x Charizard ex 199/165&#10;SVP 050"></textarea>
+      <div class="tools"><button class="btn small" id="lgo">Cerca le carte</button></div><div id="lres"></div></div>`;
     $('#bx').onclick = () => download(`pokeprice-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'pokeprice', v: 2, coll, wish, hist }), 'application/json');
     $('#bi').onclick = () => $('#bf').click();
     $('#bf').onchange = async (e) => { const f = e.target.files[0]; if (f) { $('#ct').value = await f.text(); toast('File letto: scegli come importarlo e premi Importa'); } e.target.value = ''; };
@@ -613,6 +617,64 @@
         toast(`Importate ${Object.keys(inc.coll).length} carte`);
         ctab = 'own'; store.set('pp_ctab', ctab); viewColl();
       } catch (e) { toast(e.message || 'Importazione non riuscita'); }
+    };
+    $('#lgo').onclick = () => listImport($('#lt').value);
+  }
+  // v19: elenco incollato -> anteprima con la carta trovata per ogni riga -> conferma
+  async function listImport(text) {
+    const items = parseList(text), box = $('#lres'), btn = $('#lgo');
+    if (!items.length) { box.innerHTML = '<p class="small muted">Non ho trovato righe da leggere: scrivi una carta per riga.</p>'; return; }
+    const my = nav; btn.disabled = true; btn.textContent = 'Cerco…';
+    box.innerHTML = skeleton('rows', Math.min(4, items.length), `Cerco ${items.length} ${items.length === 1 ? 'carta' : 'carte'}…`);
+    await pool(items.filter((it) => !it.bad), async (it) => {
+      try {
+        if (it.id) { const c = await getCard(it.id); it.cands = [{ id: c.id, name: c.name, localId: c.localId, setName: c.setName, image: c.image }]; it.sure = true; }
+        else { it.cands = (await lookupCard({ info: it.info, name: it.name, text: it.name })).slice(0, 5); it.sure = it.cands.length === 1 && !!it.info && numPart(it.cands[0].localId) === numPart(it.info.num); }
+      } catch { it.cands = []; it.err = true; }
+    }, 4);
+    flushCards();
+    if (my !== nav || !$('#lres')) return;
+    btn.disabled = false; btn.textContent = 'Cerca di nuovo';
+    const ok = items.filter((it) => it.cands && it.cands.length), miss = items.length - ok.length;
+    const lset = (c) => c.setName || String(c.id || '').slice(0, Math.max(0, String(c.id || '').lastIndexOf('-'))) || c.id || '';
+    const row = (it, k) => {
+      if (!it.cands || !it.cands.length) return `<div class="lrow no"><span class="lq">—</span><div class="t"><b>${esc(it.raw)}</b><span class="small muted">Riga ${it.line}: ${it.bad ? 'non capisco il formato' : it.err ? 'nessuna risposta, riprova più tardi' : 'nessuna carta trovata'}</span></div></div>`;
+      const c = it.cands[0];
+      return `<div class="lrow${it.sure ? '' : ' chk'}" data-k="${k}"><input type="checkbox" aria-label="Aggiungi questa carta" ${it.sure ? 'checked' : ''}>${img(c, 'low')}<div class="t"><b>${it.qty > 1 ? `<span class="lq">${it.qty}×</span>` : ''}${esc(c.name)}</b><span class="small muted">${esc(lset(c))} · #${esc(c.localId || '')}</span>
+        ${it.cands.length > 1 ? `<select class="lsel">${it.cands.map((x, j) => `<option value="${j}">${esc(x.name)} · ${esc(lset(x))} #${esc(x.localId || '')}</option>`).join('')}</select>` : ''}
+        ${it.sure ? '' : '<span class="lck">Da controllare: spunta se è giusta</span>'}<span class="small muted lraw">Riga ${it.line}: ${esc(it.raw)}</span></div></div>`;
+    };
+    box.innerHTML = `<div class="lh">Anteprima<span>${ok.length} trovate${miss ? ` · ${miss} no` : ''}</span></div>
+      <div class="lrows">${items.map((it, k) => row(it, k)).join('')}</div>
+      ${ok.length ? '<div class="tools"><button class="btn" id="ladd"></button></div><p class="small muted">Le copie si sommano a quelle che hai già; condizione e varianti delle carte già in collezione non cambiano.</p>' : ''}`;
+    rowsIn(box);
+    const chosen = () => [...box.querySelectorAll('.lrow[data-k]')].filter((r) => r.querySelector('input').checked).map((r) => { const it = items[+r.dataset.k], sel = r.querySelector('.lsel'); return { it, c: it.cands[sel ? +sel.value : 0] }; });
+    const upd = () => { const ch = chosen(), n = ch.reduce((s, x) => s + x.it.qty, 0), b = $('#ladd'); if (b) { b.disabled = !n; b.textContent = n ? `＋ Aggiungi ${n} ${n === 1 ? 'carta' : 'carte'} alla collezione` : 'Spunta le carte da aggiungere'; } };
+    box.querySelectorAll('.lrow[data-k]').forEach((r) => {
+      const cbx = r.querySelector('input');
+      cbx.onchange = () => { r.classList.toggle('off', !cbx.checked); upd(); };
+      r.onclick = (e) => { if (e.target.closest('select,input')) return; cbx.checked = !cbx.checked; cbx.onchange(); };
+      r.classList.toggle('off', !r.querySelector('input').checked);
+      const sel = r.querySelector('.lsel');
+      if (sel) { sel.onchange = () => {
+        const it = items[+r.dataset.k], c = it.cands[+sel.value], im = r.querySelector('img,.ph'); if (im) im.outerHTML = img(c, 'low');
+        r.querySelector('.t b').innerHTML = `${it.qty > 1 ? `<span class="lq">${it.qty}×</span>` : ''}${esc(c.name)}`;
+        r.querySelector('.t .small').textContent = `${lset(c)} · #${c.localId || ''}`;
+        const cb = r.querySelector('input'); cb.checked = true; r.classList.remove('off'); upd(); }; }
+    });
+    upd();
+    const add = $('#ladd');
+    if (add) add.onclick = async () => {
+      const ch = chosen(); if (!ch.length) return;
+      add.disabled = true; add.textContent = 'Aggiungo…';
+      let n = 0;
+      for (const { it, c } of ch) {
+        const full = await getCard(c.id).catch(() => null);
+        coll[c.id] = addListEntry(coll[c.id], it, full || c); n += it.qty;
+      }
+      saveColl(); flushCards();
+      toast(`Aggiunte ${n} ${n === 1 ? 'carta' : 'carte'} alla collezione`);
+      ctab = 'own'; store.set('pp_ctab', ctab); viewColl();
     };
   }
 
