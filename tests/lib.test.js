@@ -113,4 +113,16 @@ t('addListEntry: somma senza toccare le scelte esistenti', ()=>{ const c={name:'
   const ex=PP.addListEntry({qty:2,cond:'EX',v:{normal:0,reverse:2,holo:0}},{qty:1,cond:'PO',v:{normal:0,reverse:0,holo:1}},c); assert.strictEqual(ex.qty,3); assert.strictEqual(ex.cond,'EX'); assert.deepStrictEqual(ex.v,{normal:1,reverse:2,holo:0});
   assert.deepStrictEqual(PP.addListEntry(undefined,{qty:3,v:{normal:1,reverse:2,holo:0}},null),{qty:3,v:{normal:1,reverse:2,holo:0}});
   assert.strictEqual(PP.addListEntry({qty:998},{qty:5},null).qty,999); });
-console.log('OK', n, 'test passati (v19)');
+// v20 storico prezzi per carta
+t('dayNum/dayLabel', ()=>{ const d=PP.dayNum(new Date(2026,11,4,23,59)); assert.strictEqual(d,PP.dayNum(new Date(2026,11,4,0,1))); assert.strictEqual(PP.dayNum(new Date(2026,11,5,0,1))-d,1); assert.strictEqual(PP.dayLabel(d),'4 dic 2026'); assert.strictEqual(PP.dayNum('boh'),null); });
+t('pushPricePoint: un punto al giorno, immutabile', ()=>{ const m0={}; const m1=PP.pushPricePoint(m0,'a-1',10.5,100); assert.deepStrictEqual(m0,{}); assert.deepStrictEqual(m1['a-1'],[[100,1050]]);
+  const m2=PP.pushPricePoint(m1,'a-1',11,100); assert.deepStrictEqual(m2['a-1'],[[100,1100]]); assert.deepStrictEqual(m1['a-1'],[[100,1050]]);
+  assert.strictEqual(PP.pushPricePoint(m2,'a-1',11,100),m2); const m3=PP.pushPricePoint(m2,'a-1',9.99,101); assert.deepStrictEqual(m3['a-1'],[[100,1100],[101,999]]);
+  assert.strictEqual(PP.pushPricePoint(m3,'a-1',5,99),m3); assert.strictEqual(PP.pushPricePoint(m3,'a-1',0,102),m3); assert.strictEqual(PP.pushPricePoint(m3,'a-1',null,102),m3); assert.strictEqual(PP.pushPricePoint(m3,'',5,102),m3);
+  let m={}; for(let i=0;i<400;i++) m=PP.pushPricePoint(m,'b',1+i/100,i); assert.strictEqual(m.b.length,365); assert.strictEqual(m.b[0][0],35); assert.strictEqual(PP.pushPricePoint(m,'b',2,500,3).b.length,3);
+  assert.deepStrictEqual(PP.pushPricePoint(null,'c',1,1),{c:[[1,100]]}); });
+t('priceHistory e dati rovinati', ()=>{ assert.deepStrictEqual(PP.priceHistory({}, 'x'),{n:0,prices:[]}); assert.strictEqual(PP.priceHistory(null,'x').n,0);
+  const h=PP.priceHistory({x:[[10,1000],'boh',[11,-5],[12,1250],[13.5,1]]},'x'); assert.strictEqual(h.n,2); assert.deepStrictEqual(h.prices,[10,12.5]); assert.strictEqual(h.change,25); assert.strictEqual(h.first,10); assert.strictEqual(h.last,12); assert.strictEqual(h.min,10); assert.strictEqual(h.max,12.5);
+  assert.deepStrictEqual(PP.pricePoints({x:'rotto'},'x'),[]); });
+t('prunePriceHist', ()=>{ const m={a:[[1,100],[2,200],[3,300]],b:[[1,5]],c:'rotto'}; assert.deepStrictEqual(PP.prunePriceHist(m,new Set(['a','c']),2),{a:[[2,200],[3,300]]}); assert.deepStrictEqual(Object.keys(PP.prunePriceHist(m)),['a','b']); });
+console.log('OK', n, 'test passati (v20)');

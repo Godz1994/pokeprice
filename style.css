@@ -408,3 +408,11 @@ button.walert:active{filter:brightness(1.15)}
   .rani .lrow:nth-child(2){animation-delay:40ms}.rani .lrow:nth-child(3){animation-delay:80ms}.rani .lrow:nth-child(n+4){animation-delay:120ms}
   .lrow:active{transform:scale(.99)}
 }
+/* v20: il tuo storico prezzi nella scheda carta */
+.phx{margin:12px 0 4px;padding:10px 12px;border-radius:14px;background:var(--panel2);animation:estIn .25s ease}
+.phx[hidden]{display:none}
+.phh{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:4px}
+.phh b{font-size:14px}
+.phx svg{display:block;margin:4px 0}
+.phs{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;font-variant-numeric:tabular-nums;margin-bottom:4px}
+@media (prefers-reduced-motion:reduce){.phx{animation:none}}

@@ -1,9 +1,9 @@
-/* PokéPrice v19 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v20 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -20,6 +20,7 @@
   let wish = store.get('pp_wish', {});      // id -> {name, image, setName, target?} (target = soglia avviso in €)
   let hist = store.get('pp_hist', {});      // YYYY-MM-DD -> valore totale
   let cards = store.get('pp_cards', {});    // cache carte con prezzi
+  let phist = store.get('pp_phist', {});   // v20: id -> [[giorno, centesimi]] storico prezzi delle carte tue (solo su questo dispositivo)
   const mem = new Map();
   let nav = 0; // token per ignorare risposte vecchie
   const saveColl = () => store.set('pp_coll', coll);
@@ -96,9 +97,30 @@
     }
   }
   window.addEventListener('pagehide', flushCards);
+  // v20: un prezzo al giorno per le carte in collezione/desideri. Il giorno è quello in cui il prezzo è stato scaricato.
+  let phT, phDirty = false;
+  function notePrice(id) {
+    const c = cards[id];
+    if (!c || !(coll[id] || wish[id])) return;
+    const cm = pickCM(c.cm);
+    if (!cm) return;
+    const next = pushPricePoint(phist, id, cm.price, dayNum(c.t));
+    if (next === phist) return;
+    phist = next; phDirty = true;
+    clearTimeout(phT); phT = setTimeout(flushPH, 800);
+  }
+  function flushPH() {
+    clearTimeout(phT);
+    if (!phDirty) return;
+    phDirty = false;
+    if (store.set('pp_phist', phist)) return;
+    const keep = new Set([...Object.keys(coll), ...Object.keys(wish)]); // spazio finito: solo carte tue, storico più corto
+    for (const max of [180, 60]) { phist = prunePriceHist(phist, keep, max); if (store.set('pp_phist', phist)) return; }
+  }
+  window.addEventListener('pagehide', flushPH);
   async function getCard(id, force) {
     const c = cards[id];
-    if (c && !force && Date.now() - c.t < TTL) return c;
+    if (c && !force && Date.now() - c.t < TTL) { notePrice(id); return c; }
     let j;
     try { j = await jget('/cards/' + encodeURIComponent(id)); }
     catch (e) {
@@ -111,6 +133,7 @@
       }
     }
     cards[id] = slim(j);
+    notePrice(id);
     mem.delete(lang + '/cards/' + encodeURIComponent(id)); // la cache persistente basta, non tenere 2 copie
     saveCards();
     return cards[id];
@@ -544,7 +567,7 @@
     };
     draw(true);
     const r = await pool(stale, (id) => getCard(id), 6);
-    flushCards();
+    flushCards(); ids.forEach(notePrice);
     if (my !== nav || tab !== 'coll' || ctab !== 'own') return;
     draw(false);
     if (ids.every((id) => priceOf(id) !== null || cards[id])) { // una rilevazione al giorno
@@ -586,7 +609,7 @@
       if (first) { first = false; rowsIn(body); }
     };
     draw(true);
-    pool(stale, (id) => getCard(id), 6).then(() => { flushCards(); draw(false); });
+    pool(stale, (id) => getCard(id), 6).then(() => { flushCards(); ids.forEach(notePrice); draw(false); });
   }
   function collBackup() {
     $('#cbody').innerHTML = `<div class="summary"><b>Backup e trasferimento</b>
@@ -686,6 +709,15 @@
     const up = pts[pts.length - 1] >= pts[0];
     return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none"><polyline fill="none" stroke="${up ? '#3ddc97' : '#ff6b6b'}" stroke-width="2.5" stroke-linejoin="round" points="${p}"/></svg>`;
   }
+  // v20: "Il tuo storico" nella scheda carta (punti salvati sul dispositivo, uno al giorno)
+  function phBox(id) {
+    if (!coll[id] && !wish[id]) return '';
+    const h = priceHistory(phist, id);
+    const head = `<div class="phh"><b>Il tuo storico</b><span class="muted small">${h.n >= 2 ? `${h.n} giorni salvati` : 'parte da qui'}</span></div>`;
+    if (h.n >= 2) return `${head}${spark(h.prices, 300, 46)}<div class="phs small"><span>Dal ${esc(dayLabel(h.first))}: ${chg(h.change)}</span><span class="muted">min ${fmtEUR(h.min)} · max ${fmtEUR(h.max)}</span></div>
+      <div class="muted small">Prezzo Cardmarket (trend) salvato da PokéPrice un giorno alla volta, solo su questo dispositivo.</div>`;
+    return `${head}<div class="muted small">${h.n ? `Primo prezzo salvato: <b>${fmtEUR(h.prices[0])}</b> il ${esc(dayLabel(h.first))}. ` : ''}Lo storico parte dal primo giorno in cui hai aperto la carta con PokéPrice: salvo un prezzo Cardmarket al giorno per le carte in collezione e nei desideri, solo su questo dispositivo. Il grafico compare dal secondo giorno.</div>`;
+  }
   const chg = (p) => `<span class="${p === null ? '' : p >= 0 ? 'up' : 'down'}">${fmtPct(p)}</span>`;
   const VAR_LABEL = { normal: 'Normale', reverse: 'Reverse', holo: 'Holo', firstEdition: '1ª edizione', wPromo: 'W Promo' };
 
@@ -757,6 +789,7 @@
             : `<div class="muted" style="margin-top:10px">${c.extra ? 'Promo non ancora presente nella fonte dei prezzi (TCGdex): controlla il prezzo su Cardmarket.' : 'Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).'}</div>`}</div></div>
         ${vars.length ? `<table class="tbl"><tr><th></th><th>Trend</th><th>Min</th><th>7g</th><th>30g</th></tr>${vars.map((v) => `<tr><td>${esc(v.label)}</td><td>${fmtEUR(v.trend)}</td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg7)}</td><td>${fmtEUR(v.avg30)}</td></tr>`).join('')}</table><div class="muted small">Aggiornato: ${esc(String(cm && cm.updated || '—').slice(0, 10))}</div>` : ''}
         ${tp ? `<div class="muted small" style="margin-top:8px">TCGplayer (USD, ${esc(String(tp.updated || '').slice(0, 10))})</div><div class="chips">${tp.items.map((i) => `<span class="chip">${esc(i.variant)}: ${fmtUSD(i.market)}</span>`).join('')}</div>` : ''}
+        <div class="phx" id="phbox" ${coll[id] || wish[id] ? '' : 'hidden'}>${phBox(id)}</div>
         ${vl.length ? `<div class="vars" id="vars"><div class="muted small">Le tue copie per variante</div><div class="vgrid" style="--n:${vl.length}">${vl.map((k) => `<div class="vbox v-${k}" data-v="${k}"><span class="vl">${esc(variantLabel(k, c.variants))}</span><div class="vq"><button data-d="-1" aria-label="Togli ${esc(variantLabel(k, c.variants))}">−</button><b>${vq[k]}</b><button data-d="1" aria-label="Aggiungi ${esc(variantLabel(k, c.variants))}">+</button></div></div>`).join('')}</div></div>` : ''}
         <div class="qty${vl.length ? ' tot' : ''}">${vl.length ? `<b id="qv">${q}</b><span class="muted small">in collezione in totale</span>` : `<button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>`}
           <button class="btn sec small wish ${wish[id] ? 'on' : ''}" id="wb" style="margin-left:auto">${wish[id] ? '★ Nei desideri' : '☆ Desideri'}</button></div>
@@ -778,6 +811,7 @@
         if (v !== null) est.innerHTML = `<span class="cond c-${cd}">${cd}</span> La tua copia: <b>${fmtEUR(v)}</b> <span class="lbl">stima</span>`;
       };
       syncCond();
+      const syncPH = () => { notePrice(id); const b = $('#phbox'); if (b) { b.hidden = !coll[id] && !wish[id]; b.innerHTML = phBox(id); } };
       $('#cx').onclick = closeSheet;
       const meta = { name: c.name, image: c.image, setName: c.setName };
       const afterQ = () => {
@@ -786,7 +820,7 @@
         if ($('#ptag')) $('#ptag').innerHTML = n ? condTag(coll[id]) : '';
         const vv = variantQty(coll[id]);
         $('#vars') && $('#vars').querySelectorAll('[data-v]').forEach((b) => { const el = b.querySelector('b'); if (el.textContent !== String(vv[b.dataset.v])) { el.textContent = vv[b.dataset.v]; b.classList.toggle('has', vv[b.dataset.v] > 0); bump(el); } });
-        bump(qv); syncCond();
+        bump(qv); syncCond(); syncPH();
       };
       const setQ = (n) => { // contatore unico: si cambia la variante Normale (le altre restano)
         const v = variantQty(coll[id]); const r = setVariantQty(coll[id], 'normal', Math.max(0, n - v.reverse - v.holo));
@@ -832,7 +866,7 @@
       $('#wb').onclick = (e) => {
         if (wish[id]) delete wish[id]; else wish[id] = { name: c.name, image: c.image, setName: c.setName };
         saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Desideri';
-        $('#wtrow').hidden = !wish[id]; $('#wti').value = ''; syncWT(); drawWishAlert();
+        $('#wtrow').hidden = !wish[id]; $('#wti').value = ''; syncWT(); drawWishAlert(); syncPH();
       };
     } catch (e) { openSheet(`<button class="x" id="cx">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
   }

@@ -610,7 +610,59 @@
     return r;
   }
 
+  /* ---------- v20: storico prezzi per singola carta (salvato solo sul dispositivo) ---------- */
+  // Formato pp_phist: { id: [[giorno, centesimi], ...] } con giorno = giorni dal 1/1/1970 (data locale).
+  // Un punto al giorno per carta (l'ultimo della giornata vince), al massimo PH_MAX punti.
+  const PH_MAX = 365;
+  function dayNum(d) {
+    const x = d instanceof Date ? d : new Date(d);
+    if (isNaN(x)) return null;
+    return Math.round(Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 864e5);
+  }
+  function dayLabel(n) {
+    const d = new Date(n * 864e5);
+    return `${d.getUTCDate()} ${['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'][d.getUTCMonth()]} ${d.getUTCFullYear()}`;
+  }
+  function pricePoints(map, id) {
+    const a = map && typeof map === 'object' && Array.isArray(map[id]) ? map[id] : [];
+    return a.filter((x) => Array.isArray(x) && Number.isInteger(x[0]) && Number.isInteger(x[1]) && x[1] > 0);
+  }
+  // Restituisce una NUOVA mappa (o la stessa se non cambia nulla).
+  function pushPricePoint(map, id, price, day, max = PH_MAX) {
+    const m = map && typeof map === 'object' ? map : {};
+    if (!id || !pos(price) || !Number.isInteger(day)) return m;
+    const cents = Math.round(price * 100);
+    const pts = pricePoints(m, id);
+    const last = pts[pts.length - 1];
+    if (last && last[0] > day) return m; // un dato più vecchio non riscrive lo storico
+    if (last && last[0] === day && last[1] === cents) return m;
+    const next = last && last[0] === day ? pts.slice(0, -1) : pts.slice();
+    next.push([day, cents]);
+    return { ...m, [id]: next.slice(-max) };
+  }
+  // Riepilogo per la scheda: prezzi in €, prima/ultima data, variazione, minimo e massimo.
+  function priceHistory(map, id) {
+    const pts = pricePoints(map, id);
+    if (!pts.length) return { n: 0, prices: [] };
+    const prices = pts.map((x) => x[1] / 100);
+    return {
+      n: pts.length, prices, first: pts[0][0], last: pts[pts.length - 1][0],
+      change: pct(prices[prices.length - 1], prices[0]), min: Math.min(...prices), max: Math.max(...prices),
+    };
+  }
+  // Se lo spazio finisce: tiene solo le carte indicate (collezione/desideri) e accorcia lo storico.
+  function prunePriceHist(map, keep, max = PH_MAX) {
+    const out = {};
+    for (const id of Object.keys(map || {})) {
+      if (keep && !keep.has(id)) continue;
+      const p = pricePoints(map, id).slice(-max);
+      if (p.length) out[id] = p;
+    }
+    return out;
+  }
+
   const api = {
+    PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,
     parseEUR, wishTarget, wishAlerts,
     slideIndex, swipeDir, skeleton, scanProgress, sheetDrag,
