@@ -48,13 +48,22 @@
     return [cm.avg30, cm.avg7, cm.avg1, cm.price].filter(pos);
   }
 
+  // v17: valore di una voce della collezione. Le copie Reverse/Holo usano il prezzo Cardmarket "holo"
+  // (stessa serie mostrata come "Holo / Reverse" nella scheda) se c'è; altrimenti il prezzo normale. null = nessun prezzo.
+  function entryValue(e, cmRaw) {
+    const base = pickCM(cmRaw); if (!base || !e) return null;
+    const q = variantQty(e), qty = q.normal + q.reverse + q.holo;
+    if (base.holo) return base.price * qty;
+    const hp = [cmRaw['trend-holo'], cmRaw['avg-holo'], cmRaw['low-holo']].find(pos);
+    return base.price * q.normal + (hp || base.price) * (q.reverse + q.holo);
+  }
   function totalValue(coll, cards) {
     let total = 0, priced = 0, missing = 0, copies = 0;
     for (const [id, e] of Object.entries(coll)) {
       copies += e.qty;
       const c = cards[id];
-      const cm = c && pickCM(c.cm);
-      if (cm) { total += cm.price * e.qty; priced += 1; } else missing += 1;
+      const v = c ? entryValue(e, c.cm) : null;
+      if (v !== null) { total += v; priced += 1; } else missing += 1;
     }
     return { total, priced, missing, copies };
   }
@@ -308,6 +317,52 @@
     return out;
   }
 
+
+  /* ---------- v17: possesso per variante (Normale / Reverse / Holo) ---------- */
+  // Formato salvato: { qty, v?: { normal, reverse, holo } }. qty resta SEMPRE il totale, così totali, CSV,
+  // backup e versioni vecchie dell'app continuano a funzionare. Senza "v" (dati vecchi) tutte le copie sono Normale.
+  const VARIANTS = ['normal', 'reverse', 'holo'];
+  const VARIANT_LABEL = { normal: 'Normale', reverse: 'Reverse', holo: 'Holo' };
+  const cnt = (x) => { const n = Math.floor(+x); return n > 0 ? Math.min(n, 999) : 0; };
+  // Ripartizione coerente con qty: se qty è cambiato altrove (scanner, versioni vecchie) la differenza va su Normale.
+  function variantQty(e) {
+    const qty = cnt(e && (typeof e === 'number' ? e : e.qty));
+    const v = e && typeof e === 'object' && e.v && typeof e.v === 'object' ? e.v : {};
+    const reverse = Math.min(cnt(v.reverse), qty), holo = Math.min(cnt(v.holo), qty - reverse);
+    return { normal: qty - reverse - holo, reverse, holo };
+  }
+  // Nuova voce con la variante cambiata (n copie). null = nessuna copia rimasta (togliere dalla collezione).
+  function setVariantQty(e, variant, n) {
+    if (!VARIANTS.includes(variant)) return e && e.qty > 0 ? { ...e } : null;
+    const q = variantQty(e); q[variant] = cnt(n);
+    const qty = Math.min(999, q.normal + q.reverse + q.holo);
+    if (!qty) return null;
+    const r = { ...(e && typeof e === 'object' ? e : {}), qty };
+    if (q.reverse || q.holo) r.v = { normal: q.normal, reverse: q.reverse, holo: q.holo }; else delete r.v;
+    return r;
+  }
+  // Varianti da mostrare nella scheda: quelle che TCGdex segnala + quelle già possedute. Meno di 2 = contatore unico.
+  function variantList(cardVariants, e) {
+    const q = variantQty(e);
+    const tv = cardVariants && typeof cardVariants === 'object' ? cardVariants : {};
+    const out = VARIANTS.filter((k) => tv[k] === true || (k !== 'normal' && q[k] > 0));
+    if (out.length < 2 && !q.reverse && !q.holo) return []; // carta con una sola variante: basta il contatore unico
+    if (!out.includes('normal') && q.normal > 0) out.unshift('normal'); // copie non ancora assegnate a una variante
+    return out.length >= 2 ? out : [];
+  }
+  // Nome della variante nella scheda. Le copie "Normale" di una carta che TCGdex non dà in versione normale
+  // sono copie salvate prima delle varianti: si chiamano "Non indicata" finché l'utente non le sposta.
+  function variantLabel(k, cardVariants) {
+    if (k === 'normal' && cardVariants && typeof cardVariants === 'object' && cardVariants.normal !== true) return 'Non indicata';
+    return VARIANT_LABEL[k] || k;
+  }
+  // Testo breve per le righe: "2 Normale · 1 Reverse" (vuoto se sono tutte Normale)
+  function variantText(e) {
+    const q = variantQty(e);
+    if (!q.reverse && !q.holo) return '';
+    return VARIANTS.filter((k) => q[k]).map((k) => `${q[k]} ${VARIANT_LABEL[k]}`).join(' · ');
+  }
+
   /* ---------- backup / trasferimento ---------- */
   function cleanEntry(e) {
     const qty = Math.floor(typeof e === 'number' ? e : (e && e.qty));
@@ -318,6 +373,7 @@
       if (typeof e.image === 'string') r.image = e.image.slice(0, 200);
       if (typeof e.setName === 'string') r.setName = e.setName.slice(0, 80);
       if (COND_IDS.includes(e.cond)) r.cond = e.cond;
+      if (e.v && typeof e.v === 'object') { const q = variantQty({ qty: r.qty, v: e.v }); if (q.reverse || q.holo) r.v = q; }
     }
     return r;
   }
@@ -343,10 +399,14 @@
   function fromBase64(s) { return decodeURIComponent(escape(atob(s))); }
 
   function toCode(state) {
-    const c = {}; const k = {};
-    for (const [id, e] of Object.entries(state.coll)) { c[id] = e.qty; if (e.cond && e.cond !== DEFAULT_COND) k[id] = e.cond; }
+    const c = {}; const k = {}; const v = {};
+    for (const [id, e] of Object.entries(state.coll)) {
+      c[id] = e.qty; if (e.cond && e.cond !== DEFAULT_COND) k[id] = e.cond;
+      const q = variantQty(e); if (q.reverse || q.holo) v[id] = [q.reverse, q.holo];
+    }
     const o = { c, w: Object.keys(state.wish || {}) };
     if (Object.keys(k).length) o.k = k;
+    if (Object.keys(v).length) o.v = v; // [reverse, holo]; il resto è Normale
     return toBase64(JSON.stringify(o));
   }
   function parseBackup(text) {
@@ -359,6 +419,10 @@
     for (const [d, v] of Object.entries(obj.hist || {})) if (/^\d{4}-\d{2}-\d{2}$/.test(d) && pos(v)) hist[d] = v;
     const coll = cleanMap(obj.coll || obj.c, true);
     if (obj.k && typeof obj.k === 'object') for (const [id, v] of Object.entries(obj.k)) if (coll[id] && COND_IDS.includes(v)) coll[id].cond = v;
+    if (obj.v && typeof obj.v === 'object' && !Array.isArray(obj.v)) for (const [id, a] of Object.entries(obj.v)) {
+      if (!coll[id] || !Array.isArray(a)) continue;
+      const q = variantQty({ qty: coll[id].qty, v: { reverse: a[0], holo: a[1] } }); if (q.reverse || q.holo) coll[id].v = q;
+    }
     return { coll, wish: cleanMap(obj.wish || obj.w, false), hist };
   }
   function mergeImport(cur, inc, mode) {
@@ -443,6 +507,7 @@
 
   const api = {
     slideIndex, swipeDir, skeleton, scanProgress, sheetDrag,
+    VARIANTS, VARIANT_LABEL, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue,
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,

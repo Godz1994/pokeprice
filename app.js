@@ -1,9 +1,9 @@
-/* PokéPrice v14 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v17 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -43,6 +43,7 @@
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
+  const valOf = (id) => { const c = cards[id]; return c && coll[id] ? entryValue(coll[id], c.cm) : null; }; // v17: valore della voce con le varianti
   const priceOf = (id) => { const c = cards[id]; const cm = c && pickCM(c.cm); return cm ? cm.price : null; };
 
   /* ---------- rete ---------- */
@@ -144,6 +145,8 @@
     if (!u.length) return ph;
     return `<img loading="lazy" data-logo class="${cls || ''}" src="${esc(u[0])}" data-alt="${esc(u.slice(1).join('|'))}" alt="${esc(String(s.id || '').toUpperCase())}">`;
   };
+  // v17: piccolo "salto" del numero quando cambia (spento con riduci movimento, via CSS)
+  const bump = (el) => { if (!el) return; el.classList.remove('bmp'); void el.offsetWidth; el.classList.add('bmp'); };
   const condTag = (e) => `<span class="cond c-${condOf(e)}" title="${esc(condLabel(condOf(e)))}">${condOf(e)}</span>`;
   async function pool(ids, worker, n = 8, tick) {
     const q = ids.slice(); let done = 0, fail = 0;
@@ -500,7 +503,7 @@
       const first = days.length > 1 ? hist[days[0]] : null;
       const d = first ? pct(t.total, first) : null;
       const mv = movers(coll, cards);
-      const rows = ids.slice().sort((a, b) => (priceOf(b) || 0) * coll[b].qty - (priceOf(a) || 0) * coll[a].qty);
+      const rows = ids.slice().sort((a, b) => (valOf(b) || 0) - (valOf(a) || 0));
       body.innerHTML = `<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)</div><div class="big">${loading && stale.length && !t.total ? '<i class="skb bigsk"></i>' : fmtEUR(t.total)}</div>
         <div class="small muted">${t.copies} carte · ${ids.length} diverse${t.missing && !(loading && stale.length) ? ` · ${t.missing} senza prezzo` : ''}${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div>
         ${days.length > 1 ? `<div style="margin-top:8px">${spark(days.map((k) => hist[k]), 300, 46)}<div class="small muted">Dal ${esc(days[0])}: <span class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</span></div></div>` : '<div class="small muted" style="margin-top:6px">Lo storico del valore si costruisce giorno dopo giorno, aprendo l’app.</div>'}
@@ -508,8 +511,8 @@
         <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></div>
         <div class="lh">Le tue carte<span>dalla più preziosa</span></div>
         ${rows.map((id) => {
-          const e = coll[id], c = cards[id] || e, p = priceOf(id);
-          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p * e.qty) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + ' cad.' : loading && staleSet.has(id) ? '…' : 'no prezzo'}</div></div></div>`;
+          const e = coll[id], c = cards[id] || e, vv = valOf(id), p = vv !== null && e.qty ? vv / e.qty : null;
+          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)} · ×${e.qty}${variantText(e) ? `<span class="vt">${esc(variantText(e))}</span>` : ''}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${vv !== null ? fmtEUR(vv) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + (variantText(e) ? ' media' : ' cad.') : loading && staleSet.has(id) ? '…' : 'no prezzo'}</div></div></div>`;
         }).join('')}`;
       $('#csv').onclick = exportCSV;
       body.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
@@ -529,10 +532,10 @@
   // v15: righe della collezione che entrano a cascata solo al primo disegno
   function rowsIn(el) { el.classList.add('rani'); setTimeout(() => el.classList.remove('rani'), 900); }
   function exportCSV() {
-    const lines = ['id;nome;set;quantita;condizione;prezzo_eur;totale_eur'];
+    const lines = ['id;nome;set;quantita;condizione;prezzo_eur;totale_eur;normale;reverse;holo'];
     for (const [id, e] of Object.entries(coll)) {
-      const p = priceOf(id), c = cards[id];
-      lines.push([id, (c && c.name) || e.name || '', (c && c.setName) || e.setName || '', e.qty, condOf(e), p ?? '', p !== null ? (p * e.qty).toFixed(2) : ''].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'));
+      const p = priceOf(id), c = cards[id], vv = valOf(id);
+      lines.push([id, (c && c.name) || e.name || '', (c && c.setName) || e.setName || '', e.qty, condOf(e), p ?? '', vv !== null ? vv.toFixed(2) : '', ...Object.values(variantQty(e))].map((v) => `"${String(v).replace(/"/g, '""')}"`).join(';'));
     }
     download('collezione-pokeprice.csv', lines.join('\n'), 'text/csv');
   }
@@ -650,6 +653,7 @@
       const d7 = cm ? pct(cm.avg1 || cm.price, cm.avg7) : null;
       const d30 = cm ? pct(cm.price, cm.avg30) : null;
       const sp = cm ? sparkPoints(cm) : [];
+      const vl = variantList(c.variants, coll[id]), vq = variantQty(coll[id]);
       const have = c.variants ? Object.entries(c.variants).filter(([, v]) => v === true).map(([k]) => VAR_LABEL[k] || k) : [];
       openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>
         <div class="top">${img(c, 'high')}<div style="flex:1;min-width:0"><b style="font-size:18px">${esc(c.name)}</b>
@@ -661,13 +665,14 @@
             : `<div class="muted" style="margin-top:10px">${c.extra ? 'Promo non ancora presente nella fonte dei prezzi (TCGdex): controlla il prezzo su Cardmarket.' : 'Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).'}</div>`}</div></div>
         ${vars.length ? `<table class="tbl"><tr><th></th><th>Trend</th><th>Min</th><th>7g</th><th>30g</th></tr>${vars.map((v) => `<tr><td>${esc(v.label)}</td><td>${fmtEUR(v.trend)}</td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg7)}</td><td>${fmtEUR(v.avg30)}</td></tr>`).join('')}</table><div class="muted small">Aggiornato: ${esc(String(cm && cm.updated || '—').slice(0, 10))}</div>` : ''}
         ${tp ? `<div class="muted small" style="margin-top:8px">TCGplayer (USD, ${esc(String(tp.updated || '').slice(0, 10))})</div><div class="chips">${tp.items.map((i) => `<span class="chip">${esc(i.variant)}: ${fmtUSD(i.market)}</span>`).join('')}</div>` : ''}
-        <div class="qty"><button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>
+        ${vl.length ? `<div class="vars" id="vars"><div class="muted small">Le tue copie per variante</div><div class="vgrid" style="--n:${vl.length}">${vl.map((k) => `<div class="vbox v-${k}" data-v="${k}"><span class="vl">${esc(variantLabel(k, c.variants))}</span><div class="vq"><button data-d="-1" aria-label="Togli ${esc(variantLabel(k, c.variants))}">−</button><b>${vq[k]}</b><button data-d="1" aria-label="Aggiungi ${esc(variantLabel(k, c.variants))}">+</button></div></div>`).join('')}</div></div>` : ''}
+        <div class="qty${vl.length ? ' tot' : ''}">${vl.length ? `<b id="qv">${q}</b><span class="muted small">in collezione in totale</span>` : `<button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>`}
           <button class="btn sec small wish ${wish[id] ? 'on' : ''}" id="wb" style="margin-left:auto">${wish[id] ? '★ Nei desideri' : '☆ Desideri'}</button></div>
         <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione della tua copia</span>
           <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
           <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
         <a class="small cmlink" id="cml" target="_blank" rel="noopener" href="${esc(cardmarketUrl(c.name, printedNum(c)))}">Apri su Cardmarket ↗</a>
-        <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. La "stima" per condizione usa coefficienti fissi indicativi scelti da PokéPrice (es. EX ×0,85, LP ×0,60), non prezzi Cardmarket. Non sono offerte in tempo reale.</div>`);
+        <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. La "stima" per condizione usa coefficienti fissi indicativi scelti da PokéPrice (es. EX ×0,85, LP ×0,60), non prezzi Cardmarket. Nel valore della collezione le copie Reverse e Holo usano il prezzo Cardmarket "Holo / Reverse" quando c'è. Non sono offerte in tempo reale.</div>`);
       // Stima per condizione + link Cardmarket filtrato per la condizione della copia
       const syncCond = () => {
         const e = coll[id], cd = e ? condOf(e) : null, est = $('#est'), a = $('#cml');
@@ -679,14 +684,28 @@
       };
       syncCond();
       $('#cx').onclick = closeSheet;
-      const setQ = (n) => {
-        n = Math.max(0, n);
-        const cond = coll[id] && coll[id].cond;
-        if (n === 0) delete coll[id]; else coll[id] = { qty: n, name: c.name, image: c.image, setName: c.setName, ...(cond ? { cond } : {}) };
-        saveColl(); $('#qv').textContent = n; $('#condrow').hidden = !n;
+      const meta = { name: c.name, image: c.image, setName: c.setName };
+      const afterQ = () => {
+        const n = coll[id] ? coll[id].qty : 0;
+        saveColl(); const qv = $('#qv'); qv.textContent = n; $('#condrow').hidden = !n;
         if ($('#ptag')) $('#ptag').innerHTML = n ? condTag(coll[id]) : '';
-        syncCond();
+        const vv = variantQty(coll[id]);
+        $('#vars') && $('#vars').querySelectorAll('[data-v]').forEach((b) => { const el = b.querySelector('b'); if (el.textContent !== String(vv[b.dataset.v])) { el.textContent = vv[b.dataset.v]; b.classList.toggle('has', vv[b.dataset.v] > 0); bump(el); } });
+        bump(qv); syncCond();
       };
+      const setQ = (n) => { // contatore unico: si cambia la variante Normale (le altre restano)
+        const v = variantQty(coll[id]); const r = setVariantQty(coll[id], 'normal', Math.max(0, n - v.reverse - v.holo));
+        if (r) coll[id] = { ...r, ...meta }; else delete coll[id];
+        afterQ();
+      };
+      $('#vars') && $('#vars').querySelectorAll('[data-v]').forEach((box) => {
+        box.classList.toggle('has', vq[box.dataset.v] > 0);
+        box.querySelectorAll('button').forEach((b) => (b.onclick = () => {
+          const k = box.dataset.v; const r = setVariantQty(coll[id], k, variantQty(coll[id])[k] + +b.dataset.d);
+          if (r) coll[id] = { ...r, ...meta }; else delete coll[id];
+          afterQ();
+        }));
+      });
       $('#condrow').querySelectorAll('[data-cond]').forEach((b) => (b.onclick = () => {
         if (!coll[id]) return;
         coll[id].cond = b.dataset.cond; saveColl();
@@ -695,8 +714,7 @@
         if ($('#ptag')) $('#ptag').innerHTML = condTag(coll[id]);
         syncCond();
       }));
-      $('#m').onclick = () => setQ((coll[id] ? coll[id].qty : 0) - 1);
-      $('#p').onclick = () => setQ((coll[id] ? coll[id].qty : 0) + 1);
+      if ($('#m')) { $('#m').onclick = () => setQ((coll[id] ? coll[id].qty : 0) - 1); $('#p').onclick = () => setQ((coll[id] ? coll[id].qty : 0) + 1); }
       $('#wb').onclick = (e) => {
         if (wish[id]) delete wish[id]; else wish[id] = { name: c.name, image: c.image, setName: c.setName };
         saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Desideri';
