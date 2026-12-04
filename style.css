@@ -302,6 +302,7 @@ nav button b{transition:transform .25s cubic-bezier(.2,.8,.2,1.3)}
 .scanbar i{display:block;height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,#ffcb05,#ffe680)}
 .scanbar.end i{background:#3ddc97}
 #scanPrev{position:relative}
+#scanPrev .deskew{position:absolute;left:10px;top:18px;margin:0;padding:4px 9px;border-radius:99px;background:rgba(14,20,36,.82);border:1px solid var(--line);color:var(--text);font-size:12px;font-weight:600}
 #sheet .pane::before{content:"";display:block;width:40px;height:5px;border-radius:99px;background:var(--line);margin:-4px auto 8px}
 @media(min-width:900px){#sheet .pane::before{display:none}}
 @media (prefers-reduced-motion:no-preference){

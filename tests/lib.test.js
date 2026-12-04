@@ -134,4 +134,14 @@ t('liveFrame: cornice centrata in proporzione carta', ()=>{ const r=PP.liveFrame
 t('liveFrame: zona del video con object-fit cover', ()=>{ const r=PP.liveFrame(1000,1000,500,500,0); const near=(a,b)=>Math.abs(a-b)<=2; assert(near(r.src.x,r.frame.x*2)&&near(r.src.y,r.frame.y*2)&&near(r.src.w,r.frame.w*2)&&near(r.src.h,r.frame.h*2), JSON.stringify(r)); const c=PP.liveFrame(1920,1080,390,700,0.06); assert(c.src.x>=0&&c.src.y>=0&&c.src.x+c.src.w<=1920&&c.src.y+c.src.h<=1080); assert(Math.abs(c.src.h/c.src.w-88/63)<0.05); });
 t('liveFrame: non copre scritta e bottoni', ()=>{ const r=PP.liveFrame(1920,1080,1440,900,0.06,60,110); assert(r.frame.y>=60); assert(r.frame.y+r.frame.h<=900-110); assert(Math.abs(r.frame.h/r.frame.w-88/63)<0.01); const s=PP.liveFrame(1920,1080,390,300,0,200,200); assert(s && s.frame.h>0); });
 t('liveFrame: misure non valide', ()=>{ assert.strictEqual(PP.liveFrame(0,720,390,700),null); assert.strictEqual(PP.liveFrame(1280,720,NaN,700),null); assert.strictEqual(PP.liveFrame(),null); });
-console.log('OK', n, 'test passati (v22)');
+// v23 raddrizzamento: carta sintetica (bordo, riquadro immagine, righe di testo) su sfondo scuro, ruotata di `deg`
+const fakeCard=(deg,W=240,H=320,noise=0)=>{ const g=new Uint8Array(W*H), a=deg*Math.PI/180, c=Math.cos(a), s=Math.sin(a), cx=W/2, cy=H/2; let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647; return seed/2147483647;};
+  for(let y=0;y<H;y++) for(let x=0;x<W;x++){ const dx=x-cx, dy=y-cy, u=dx*c+dy*s, v=-dx*s+dy*c; let val=30;
+    if(Math.abs(u)<84&&Math.abs(v)<117){ val=Math.abs(u)>76||Math.abs(v)>109?200:235; if(Math.abs(u)<66&&v>-90&&v<-10) val=110; for(let k=0;k<5;k++){ const yy=10+k*16; if(v>yy&&v<yy+5&&u>-60&&u<(k%2?40:55)) val=60; } }
+    g[y*W+x]=Math.max(0,Math.min(255,val+(noise?(rnd()-0.5)*noise:0))); }
+  return {g,W,H}; };
+t('skewAngle: carta dritta resta a 0', ()=>{ const {g,W,H}=fakeCard(0); const r=PP.skewAngle(g,W,H); assert(r && Math.abs(r.deg)<=0.5, JSON.stringify(r)); assert.strictEqual(PP.deskewDeg(r),0); });
+t('skewAngle: trova la rotazione (orario e antiorario)', ()=>{ for(const d of [3,-4,6.5,-8]){ const {g,W,H}=fakeCard(d,240,320,20); const r=PP.skewAngle(g,W,H); assert(Math.abs(r.deg-d)<=0.75, d+' -> '+JSON.stringify(r)); assert(Math.abs(PP.deskewDeg(r)-r.deg)<1e-9 && r.gain>=1.08, JSON.stringify(r)); } });
+t('skewAngle: immagine piatta o misure non valide', ()=>{ const g=new Uint8Array(100*100).fill(128); const r=PP.skewAngle(g,100,100); assert.strictEqual(r.deg,0); assert.strictEqual(PP.deskewDeg(r),0); assert.strictEqual(PP.skewAngle(null,10,10),null); assert.strictEqual(PP.skewAngle(new Uint8Array(4),10,10),null); assert.strictEqual(PP.deskewDeg(null),0); });
+t('deskewDeg: soglie', ()=>{ assert.strictEqual(PP.deskewDeg({deg:0.5,gain:2,n:999}),0); assert.strictEqual(PP.deskewDeg({deg:3,gain:1.01,n:999}),0); assert.strictEqual(PP.deskewDeg({deg:3,gain:1.5,n:50}),0); assert.strictEqual(PP.deskewDeg({deg:12,gain:2,n:999}),0); assert.strictEqual(PP.deskewDeg({deg:-3,gain:1.5,n:999}),-3); });
+console.log('OK', n, 'test passati (v23)');

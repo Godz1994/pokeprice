@@ -702,8 +702,41 @@
     return { frame: { x: r(frame.x), y: r(frame.y), w: r(fw), h: r(fh) }, src: { x: r(x0), y: r(y0), w: Math.max(1, r(x1 - x0)), h: Math.max(1, r(y1 - y0)) } };
   }
 
+
+  // v23: raddrizzamento. Stima di quanto è storta la foto (gradi, positivo = ruotata in senso orario) da un'immagine
+  // in scala di grigi `g` (w×h): punti di bordo orizzontali e verticali (bordi della carta, riquadri, righe di testo)
+  // proiettati per ogni angolo tra ±maxDeg; vince l'angolo che li allinea meglio. `gain` = quanto l'angolo scelto
+  // allinea meglio di 0° (1 = uguale); `n` = punti di bordo usati. null se le misure non sono valide.
+  function skewAngle(g, w, h, maxDeg = 10, step = 0.5) {
+    if (!g || !(w >= 8) || !(h >= 8) || g.length < w * h || !(maxDeg > 0) || !(step > 0)) return null;
+    const hx = [], hy = [], vx = [], vy = [], hw = [], vw = [], thr = 40;
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+      const i = y * w + x, gx = Math.abs(g[i + 1] - g[i - 1]), gy = Math.abs(g[i + w] - g[i - w]);
+      if (gy >= thr && gy > 2 * gx) { hx.push(x); hy.push(y); hw.push(gy); }
+      else if (gx >= thr && gx > 2 * gy) { vx.push(x); vy.push(y); vw.push(gx); }
+    }
+    const n = hx.length + vx.length;
+    if (n < 30) return { deg: 0, gain: 1, n };
+    const off = w + h, bins = new Float64Array(2 * off + 2);
+    const score = (deg) => {
+      const a = (deg * Math.PI) / 180, c = Math.cos(a), s = Math.sin(a); let tot = 0;
+      for (const [X, Y, W, hor] of [[hx, hy, hw, true], [vx, vy, vw, false]]) {
+        bins.fill(0);
+        for (let k = 0; k < X.length; k++) { const r = hor ? Y[k] * c - X[k] * s : X[k] * c + Y[k] * s; bins[Math.round(r) + off] += W[k]; }
+        for (let k = 0; k < bins.length; k++) tot += bins[k] * bins[k];
+      }
+      return tot;
+    };
+    const s0 = score(0); let best = 0, bs = s0;
+    const m = Math.round(maxDeg / step);
+    for (let k = -m; k <= m; k++) { if (!k) continue; const d = k * step, sc = score(d); if (sc > bs * 1.0001) { bs = sc; best = d; } }
+    return { deg: Math.round(best * 100) / 100, gain: s0 > 0 ? Math.round((bs / s0) * 1000) / 1000 : 1, n };
+  }
+  // Ruotare solo se la stima è chiara: almeno `min` gradi, non oltre `max`, guadagno netto e abbastanza bordi.
+  const deskewDeg = (r, min = 0.75, max = 10) => (r && Math.abs(r.deg) >= min && Math.abs(r.deg) <= max && r.gain >= 1.08 && r.n >= 200 ? r.deg : 0);
+
   const api = {
-    liveFrame, CARD_RATIO,
+    liveFrame, CARD_RATIO, skewAngle, deskewDeg,
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,

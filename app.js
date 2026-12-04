@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -957,9 +957,26 @@
     try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await createImageBitmap(file); }
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const W = Math.max(1, Math.round(bmp.width * k)), H = Math.max(1, Math.round(bmp.height * k));
-    const full = mkCanvas(W, H); full.getContext('2d').drawImage(bmp, 0, 0, W, H);
+    const raw = mkCanvas(W, H); raw.getContext('2d').drawImage(bmp, 0, 0, W, H);
+    const { canvas: full, deg } = straighten(raw);
     const crop = (y0, y1) => { const h = Math.max(1, Math.round(H * (y1 - y0))); const c = mkCanvas(W, h); c.getContext('2d').drawImage(full, 0, Math.round(H * y0), W, h, 0, 0, W, h); return c; };
-    return { full, bottom: crop(0.62, 1), top: crop(0, 0.28) };
+    return { full, deg, bottom: crop(0.62, 1), top: crop(0, 0.28) };
+  }
+  // v23: se la carta è storta di qualche grado (stima sui bordi in una copia piccola), la ruota dritta prima della lettura
+  function straighten(src) {
+    try {
+      const k = Math.min(1, 320 / Math.max(src.width, src.height)), w = Math.max(8, Math.round(src.width * k)), h = Math.max(8, Math.round(src.height * k));
+      const t = mkCanvas(w, h), tx = t.getContext('2d', { willReadFrequently: true }); tx.drawImage(src, 0, 0, w, h);
+      const d = tx.getImageData(0, 0, w, h).data, g = new Uint8Array(w * h); let sum = 0;
+      for (let i = 0, j = 0; j < g.length; i += 4, j++) { g[j] = (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2]) | 0; sum += g[j]; }
+      const deg = deskewDeg(skewAngle(g, w, h));
+      if (!deg) return { canvas: src, deg: 0 };
+      const c = mkCanvas(src.width, src.height), cx = c.getContext('2d'), m = Math.round(sum / g.length);
+      cx.fillStyle = `rgb(${m},${m},${m})`; cx.fillRect(0, 0, c.width, c.height);
+      cx.translate(c.width / 2, c.height / 2); cx.rotate((-deg * Math.PI) / 180); cx.imageSmoothingQuality = 'high';
+      cx.drawImage(src, -src.width / 2, -src.height / 2);
+      return { canvas: c, deg };
+    } catch { return { canvas: src, deg: 0 }; }
   }
   // Scala di grigi + contrasto: aiuta l'OCR sui numeri piccoli
   function enhance(src) {
@@ -976,7 +993,7 @@
   async function readPhoto(file, status) {
     status('Preparo la foto…', 'prep');
     const pr = await prepImage(file);
-    const prev = $('#scanPrev'); if (prev) { pr.full.style.cssText = 'width:100%;height:170px;object-fit:contain;background:#0e1424;border-radius:12px;margin-top:10px'; prev.replaceChildren(pr.full); prev.classList.add('reading'); }
+    const prev = $('#scanPrev'); if (prev) { pr.full.style.cssText = 'width:100%;height:170px;object-fit:contain;background:#0e1424;border-radius:12px;margin-top:10px'; const note = []; if (pr.deg) { const p = document.createElement('p'); p.className = 'deskew'; p.textContent = `↻ Foto raddrizzata di ${Math.abs(pr.deg).toLocaleString('it-IT')}°`; note.push(p); } prev.replaceChildren(pr.full, ...note); prev.classList.add('reading'); }
     status('Carico il lettore (la prima volta può volerci un po’)…', 'load');
     const T = await loadTesseract(), w = await T.createWorker('eng'), out = {};
     try {
