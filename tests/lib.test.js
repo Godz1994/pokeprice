@@ -71,4 +71,17 @@ t('varianti: backup codice e JSON', ()=>{ const st={coll:{'sv1-1':{qty:3,v:{norm
   const old=PP.parseBackup(Buffer.from(JSON.stringify({c:{'a-1':2},w:[]})).toString('base64')); assert.deepStrictEqual(old.coll['a-1'],{qty:2}); });
 t('varianti: valore con prezzo holo per Reverse/Holo', ()=>{ const cm={trend:2,avg:2,'trend-holo':5}; assert.strictEqual(PP.entryValue({qty:3},cm),6); assert.strictEqual(PP.entryValue({qty:3,v:{reverse:1,holo:1}},cm),2+5+5); assert.strictEqual(PP.entryValue({qty:2,v:{reverse:2}},{trend:2}),4); assert.strictEqual(PP.entryValue({qty:2,v:{holo:1}},{'trend-holo':7}),14); assert.strictEqual(PP.entryValue({qty:1},null),null);
   const tv=PP.totalValue({'a-1':{qty:2,v:{reverse:1}},'a-2':{qty:1}},{'a-1':{cm}}); assert.strictEqual(tv.total,7); assert.strictEqual(tv.missing,1); assert.strictEqual(tv.copies,3); });
-console.log('OK', n, 'test passati (v17)');
+// v18 avvisi prezzo desideri
+t('parseEUR', ()=>{ assert.strictEqual(PP.parseEUR('12,50'),12.5); assert.strictEqual(PP.parseEUR('€ 8'),8); assert.strictEqual(PP.parseEUR('1.250,5'),1250.5); assert.strictEqual(PP.parseEUR('3.99'),3.99); assert.strictEqual(PP.parseEUR(2.345),2.35);
+  for (const x of ['', '0', '-3', 'abc', '1,2,3', '12,345', null, undefined, 1e7, NaN]) assert.strictEqual(PP.parseEUR(x),null,String(x)); });
+t('wishAlerts: solo sotto soglia, ordinati', ()=>{ const wish={'a-1':{target:10},'a-2':{target:5},'a-3':{},'a-4':{target:3},'a-5':{target:20}};
+  const cards={'a-1':{name:'Uno',cm:{trend:8}},'a-2':{cm:{trend:5}},'a-3':{cm:{trend:1}},'a-4':{cm:{trend:3.5}},'a-5':{cm:{'trend-holo':10}}};
+  const r=PP.wishAlerts(wish,cards); assert.deepStrictEqual(r.map(x=>x.id),['a-5','a-1','a-2']); assert.strictEqual(r[1].name,'Uno'); assert.strictEqual(r[1].saving,2); assert.strictEqual(r[2].saving,0);
+  assert.deepStrictEqual(PP.wishAlerts({'a-1':{target:10}},{}),[]); assert.deepStrictEqual(PP.wishAlerts(null,null),[]); });
+t('backup: soglia desideri (codice e JSON) compatibile', ()=>{ const st={coll:{'a-1':{qty:1}},wish:{'b-1':{name:'X',target:4.5},'b-2':{}}};
+  const b=PP.parseBackup(PP.toCode(st)); assert.strictEqual(b.wish['b-1'].target,4.5); assert.strictEqual(b.wish['b-2'].target,undefined);
+  const j=PP.parseBackup(JSON.stringify({coll:{'a-1':{qty:1}},wish:{'b-1':{name:'X',target:'<x>'},'b-2':{target:7}}})); assert.strictEqual(j.wish['b-1'].target,undefined); assert.strictEqual(j.wish['b-2'].target,7);
+  const old=PP.parseBackup(Buffer.from(JSON.stringify({c:{'a-1':2},w:['b-1']})).toString('base64')); assert.deepStrictEqual(old.wish,{'b-1':{}});
+  const m=PP.mergeImport({coll:{},wish:{'b-1':{name:'X'}},hist:{}},{coll:{},wish:{'b-1':{target:3}},hist:{}},'merge'); assert.strictEqual(m.wish['b-1'].target,3); assert.strictEqual(m.wish['b-1'].name,'X');
+  const m2=PP.mergeImport({coll:{},wish:{'b-1':{target:2}},hist:{}},{coll:{},wish:{'b-1':{target:3}},hist:{}},'merge'); assert.strictEqual(m2.wish['b-1'].target,2); });
+console.log('OK', n, 'test passati (v18)');

@@ -363,6 +363,29 @@
     return VARIANTS.filter((k) => q[k]).map((k) => `${q[k]} ${VARIANT_LABEL[k]}`).join(' · ');
   }
 
+  /* ---------- avvisi prezzo dei desideri (v18) ---------- */
+  // Soglia in € salvata nella voce dei desideri: { name, image, setName, target? }
+  function parseEUR(v) {
+    if (typeof v === 'number') return pos(v) && v < 1e6 ? Math.round(v * 100) / 100 : null;
+    let s = String(v ?? '').replace(/[€\s]/g, '');
+    if (!s) return null;
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, ''); // 1.250,50
+    s = s.replace(',', '.');
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    const n = +s; return pos(n) && n < 1e6 ? Math.round(n * 100) / 100 : null;
+  }
+  const wishTarget = (e) => (e && pos(e.target) ? e.target : null);
+  function wishAlerts(wish, cards) {
+    const out = [];
+    for (const [id, e] of Object.entries(wish || {})) {
+      const t = wishTarget(e); if (t === null) continue;
+      const c = cards && cards[id]; const cm = c && pickCM(c.cm);
+      if (!cm || !(cm.price <= t)) continue;
+      out.push({ id, name: (c && c.name) || (e && e.name) || id, price: cm.price, target: t, saving: Math.round((t - cm.price) * 100) / 100 });
+    }
+    return out.sort((a, b) => b.saving / b.target - a.saving / a.target || a.price - b.price);
+  }
+
   /* ---------- backup / trasferimento ---------- */
   function cleanEntry(e) {
     const qty = Math.floor(typeof e === 'number' ? e : (e && e.qty));
@@ -389,6 +412,7 @@
           if (typeof e.name === 'string') r.name = e.name.slice(0, 80);
           if (typeof e.image === 'string') r.image = e.image.slice(0, 200);
           if (typeof e.setName === 'string') r.setName = e.setName.slice(0, 80);
+          const t = parseEUR(e.target); if (t !== null) r.target = t;
         }
         out[id] = r;
       }
@@ -405,7 +429,9 @@
       const q = variantQty(e); if (q.reverse || q.holo) v[id] = [q.reverse, q.holo];
     }
     const o = { c, w: Object.keys(state.wish || {}) };
+    const t = {}; for (const [id, e] of Object.entries(state.wish || {})) { const x = wishTarget(e); if (x !== null) t[id] = x; }
     if (Object.keys(k).length) o.k = k;
+    if (Object.keys(t).length) o.t = t; // soglie avviso prezzo dei desideri
     if (Object.keys(v).length) o.v = v; // [reverse, holo]; il resto è Normale
     return toBase64(JSON.stringify(o));
   }
@@ -423,13 +449,17 @@
       if (!coll[id] || !Array.isArray(a)) continue;
       const q = variantQty({ qty: coll[id].qty, v: { reverse: a[0], holo: a[1] } }); if (q.reverse || q.holo) coll[id].v = q;
     }
-    return { coll, wish: cleanMap(obj.wish || obj.w, false), hist };
+    const wish = cleanMap(obj.wish || obj.w, false);
+    if (obj.t && typeof obj.t === 'object' && !Array.isArray(obj.t)) for (const [id, v] of Object.entries(obj.t)) { const x = parseEUR(v); if (wish[id] && x !== null) wish[id].target = x; }
+    return { coll, wish, hist };
   }
   function mergeImport(cur, inc, mode) {
     if (mode === 'replace') return { coll: inc.coll, wish: inc.wish, hist: { ...cur.hist, ...inc.hist } };
     const coll = { ...cur.coll };
     for (const [id, e] of Object.entries(inc.coll)) coll[id] = coll[id] ? { ...e, ...coll[id], qty: Math.max(coll[id].qty, e.qty) } : e;
-    return { coll, wish: { ...inc.wish, ...cur.wish }, hist: { ...inc.hist, ...cur.hist } };
+    const wish = { ...inc.wish, ...cur.wish };
+    for (const [id, e] of Object.entries(inc.wish)) if (cur.wish[id] && wishTarget(cur.wish[id]) === null && wishTarget(e) !== null) wish[id] = { ...cur.wish[id], target: e.target };
+    return { coll, wish, hist: { ...inc.hist, ...cur.hist } };
   }
 
   /* ---------- scanner: lettura del numero collezione dall'OCR ---------- */
@@ -506,6 +536,7 @@
   }
 
   const api = {
+    parseEUR, wishTarget, wishAlerts,
     slideIndex, swipeDir, skeleton, scanProgress, sheetDrag,
     VARIANTS, VARIANT_LABEL, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue,
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,

@@ -1,9 +1,9 @@
-/* PokéPrice v17 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v18 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -17,7 +17,7 @@
   let lang = store.get('pp_lang', 'en');
   let tab = 'home';
   let coll = store.get('pp_coll', {});      // id -> {qty, name, image, setName}
-  let wish = store.get('pp_wish', {});      // id -> {name, image, setName}
+  let wish = store.get('pp_wish', {});      // id -> {name, image, setName, target?} (target = soglia avviso in €)
   let hist = store.get('pp_hist', {});      // YYYY-MM-DD -> valore totale
   let cards = store.get('pp_cards', {});    // cache carte con prezzi
   const mem = new Map();
@@ -208,6 +208,27 @@
     view.querySelectorAll('[data-rv]').forEach((el) => { el.classList.add('rv'); revIO.observe(el); });
   }
 
+  /* ---------- avvisi prezzo dei desideri (v18) ---------- */
+  // Nessuna notifica push (non c'è un server): l'avviso compare in Home e in Desideri quando apri l'app.
+  const alertText = (a) => `${esc(a.name)} a <b>${fmtEUR(a.price)}</b> <span class="muted">(tuo prezzo ${fmtEUR(a.target)})</span>`;
+  function drawWishAlert() {
+    const box = $('#walert'); if (!box || tab !== 'home') return;
+    const al = wishAlerts(wish, cards), hw = $('#hxw'), hx = $('#hx');
+    if (hx) hx.classList.toggle('has-w', al.length > 0);
+    if (hw) hw.innerHTML = al.length ? `<button class="pill wpill" id="hxwb">${ico('bell')}${al.length === 1 ? '1 desiderio' : al.length + ' desideri'} sotto il tuo prezzo</button>` : '';
+    if (!al.length) { box.innerHTML = ''; return; }
+    box.innerHTML = `<button class="walert" id="wab">${ico('bell')}<div><b>${al.length === 1 ? '1 carta desiderata è sotto il tuo prezzo' : `${al.length} carte desiderate sono sotto il tuo prezzo`}</b><span>${al.slice(0, 2).map(alertText).join('<br>')}${al.length > 2 ? `<br>e altre ${al.length - 2}…` : ''}</span></div>${ico('chev', 'ico chev')}</button>`;
+    const go = () => { ctab = 'wish'; store.set('pp_ctab', ctab); setTab('coll'); };
+    $('#wab').onclick = go; if ($('#hxwb')) $('#hxwb').onclick = go;
+  }
+  // All'avvio aggiorna (se vecchi) i prezzi delle sole carte desiderate con una soglia, poi ridisegna l'avviso.
+  async function checkWishAlerts() {
+    const ids = Object.keys(wish).filter((id) => wishTarget(wish[id]) !== null && !(cards[id] && Date.now() - cards[id].t < TTL));
+    if (!ids.length) return;
+    await pool(ids, (id) => getCard(id).catch(() => null), 4);
+    flushCards(); drawWishAlert();
+  }
+
   /* ---------- Home ---------- */
   // Illustrazioni delle carte full art (TCGdex), ritagliate sul Pokémon via CSS (.s0-.s3)
   const HERO = [
@@ -225,6 +246,7 @@
     euro: '<path d="M17 6.5A7 7 0 1 0 17 17.5"/><path d="M4 10h9M4 14h9"/>',
     shield: '<path d="M12 3 5 6v6c0 4 3 7 7 9 4-2 7-5 7-9V6z"/><path d="m9 12 2 2 4-4"/>',
     chev: '<path d="m9 6 6 6-6 6"/>',
+    bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   };
   const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   let heroTimer = null, heroOff = null;
@@ -248,7 +270,7 @@
         <div class="bgs">${imgs.map((x) => x.bg).join('')}</div>
         <div class="cards" id="hxc">${imgs.map((x) => x.fg).join('')}</div>
         <div class="shade"></div>
-        <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span><span class="cnt" id="hxn" aria-hidden="true"></span></div>
+        <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span><span id="hxw"></span><span class="cnt" id="hxn" aria-hidden="true"></span></div>
         <div class="txt">
           <button class="tagp" id="tagp" aria-label="Apri la carta"><b id="tgn"></b><span class="pr" id="tgp">…</span></button>
           <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
@@ -257,6 +279,7 @@
           <div class="dots">${HERO.map((h, i) => `<button data-i="${i}" aria-label="${esc(h.who)}"><span></span></button>`).join('')}</div>
         </div>
       </section>
+      <div id="walert"></div>
       <div class="trust" data-rv><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
       <div class="kick" data-rv>Funzioni</div>
       <h3 class="sec-h" data-rv>Tutto quello che serve al collezionista</h3>
@@ -275,6 +298,7 @@
       </div>
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
+    drawWishAlert();
     let cur = 0;
     const n = HERO.length, hx = $('#hx'), dots = hx.querySelectorAll('.dots button');
     const layers = hx.querySelectorAll('.bg[data-i],.fg[data-i]');
@@ -548,10 +572,15 @@
     const draw = (loading) => {
       if (my !== nav || ctab !== 'wish') return;
       const tot = ids.reduce((s, id) => s + (priceOf(id) || 0), 0);
-      body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div></div><div class="lh">Carte desiderate<span>${ids.length}</span></div>` +
-        ids.map((id) => {
-          const e = wish[id], c = cards[id] || e, p = priceOf(id);
-          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p) : '—'}</b></div></div>`;
+      const al = wishAlerts(wish, cards), hit = new Set(al.map((a) => a.id));
+      const nT = ids.filter((id) => wishTarget(wish[id]) !== null).length;
+      const ord = [...al.map((a) => a.id), ...ids.filter((id) => !hit.has(id))];
+      body.innerHTML = `<div class="summary"><div class="muted small">Costo dei desideri (1 copia ciascuna)</div><div class="big">${fmtEUR(tot)}</div><div class="small muted">${ids.length} carte${nT ? ` · ${nT} con avviso prezzo` : ''}${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div></div>` +
+        (al.length ? `<div class="walert in">${ico('bell')}<div><b>${al.length === 1 ? '1 carta è sotto il tuo prezzo' : `${al.length} carte sono sotto il tuo prezzo`}</b><span>Le trovi in cima alla lista. Prezzo Cardmarket (trend) aggiornato circa una volta al giorno.</span></div></div>` : nT ? '' : '<div class="small muted wtip">Suggerimento: apri una carta desiderata e imposta “Avvisami sotto €…”: quando il prezzo scende te lo segnalo qui e in Home.</div>') +
+        `<div class="lh">Carte desiderate<span>${ids.length}</span></div>` +
+        ord.map((id) => {
+          const e = wish[id], c = cards[id] || e, p = priceOf(id), t = wishTarget(e), h = hit.has(id);
+          return `<div class="row${h ? ' hit' : ''}" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc((cards[id] && cards[id].name) || e.name || id)}</b><span class="muted small">${esc((cards[id] && cards[id].setName) || e.setName || id)}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${p !== null ? fmtEUR(p) : '—'}</b>${t !== null ? `<span class="wtg${h ? ' ok' : ''}">${h ? '✓ ' : ''}sotto ${fmtEUR(t)}</span>` : ''}</div></div>`;
         }).join('');
       body.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
       if (first) { first = false; rowsIn(body); }
@@ -602,6 +631,7 @@
   function closeSheet() {
     $('#sheet').classList.remove('open');
     if (tab === 'coll') viewColl();
+    else if (tab === 'home') drawWishAlert();
     else if (tab === 'sets' && S && $('#sg')) { updStats(); drawGrid(); }
     else if (tab === 'search') document.querySelectorAll('#res .card').forEach((el) => {
       const q = coll[el.dataset.id]; el.classList.toggle('own', !!q); const b = el.querySelector('.badge'); if (b) b.remove();
@@ -668,6 +698,9 @@
         ${vl.length ? `<div class="vars" id="vars"><div class="muted small">Le tue copie per variante</div><div class="vgrid" style="--n:${vl.length}">${vl.map((k) => `<div class="vbox v-${k}" data-v="${k}"><span class="vl">${esc(variantLabel(k, c.variants))}</span><div class="vq"><button data-d="-1" aria-label="Togli ${esc(variantLabel(k, c.variants))}">−</button><b>${vq[k]}</b><button data-d="1" aria-label="Aggiungi ${esc(variantLabel(k, c.variants))}">+</button></div></div>`).join('')}</div></div>` : ''}
         <div class="qty${vl.length ? ' tot' : ''}">${vl.length ? `<b id="qv">${q}</b><span class="muted small">in collezione in totale</span>` : `<button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>`}
           <button class="btn sec small wish ${wish[id] ? 'on' : ''}" id="wb" style="margin-left:auto">${wish[id] ? '★ Nei desideri' : '☆ Desideri'}</button></div>
+        <div class="wt" id="wtrow" ${wish[id] ? '' : 'hidden'}><label class="muted small" for="wti">${ico('bell')}Avvisami quando scende sotto</label>
+          <div class="wtin"><span class="eur">€</span><input id="wti" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 10,00" maxlength="10" value="${wishTarget(wish[id]) !== null ? esc(String(wishTarget(wish[id]).toFixed(2)).replace('.', ',')) : ''}"><button class="btn sec small" id="wts">Salva</button></div>
+          <div class="small" id="wtmsg"></div></div>
         <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione della tua copia</span>
           <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
           <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
@@ -715,9 +748,29 @@
         syncCond();
       }));
       if ($('#m')) { $('#m').onclick = () => setQ((coll[id] ? coll[id].qty : 0) - 1); $('#p').onclick = () => setQ((coll[id] ? coll[id].qty : 0) + 1); }
+      const syncWT = () => {
+        const m = $('#wtmsg'), t = wishTarget(wish[id]); if (!m) return;
+        if (t === null) { m.className = 'small muted'; m.textContent = 'Scrivi un prezzo: quando la media Cardmarket scende sotto, te lo segnalo in Home e in Desideri all\'apertura dell\'app.'; return; }
+        if (cm && cm.price <= t) { m.className = 'small wok'; m.innerHTML = `✓ Già sotto il tuo prezzo: ora ${fmtEUR(cm.price)}`; return; }
+        m.className = 'small muted'; m.innerHTML = `Avviso attivo sotto <b>${fmtEUR(t)}</b>${cm ? ` · ora ${fmtEUR(cm.price)}` : ' · prezzo non disponibile'}`;
+      };
+      const saveWT = () => {
+        if (!wish[id]) return;
+        const raw = $('#wti').value.trim(), v = parseEUR(raw);
+        if (raw && v === null) { const m = $('#wtmsg'); m.className = 'small down'; m.textContent = 'Importo non valido: scrivi per esempio 12,50'; return; }
+        const before = wishTarget(wish[id]);
+        if (v === null) delete wish[id].target; else wish[id].target = v;
+        saveWish(); if (v !== null) $('#wti').value = v.toFixed(2).replace('.', ',');
+        syncWT(); if (before !== v) toast(v === null ? 'Avviso prezzo tolto' : `Avviso impostato: sotto ${fmtEUR(v)}`);
+      };
+      syncWT();
+      $('#wts').onclick = saveWT;
+      $('#wti').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveWT(); e.target.blur(); } };
+      $('#wti').onchange = saveWT;
       $('#wb').onclick = (e) => {
         if (wish[id]) delete wish[id]; else wish[id] = { name: c.name, image: c.image, setName: c.setName };
         saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Desideri';
+        $('#wtrow').hidden = !wish[id]; $('#wti').value = ''; syncWT(); drawWishAlert();
       };
     } catch (e) { openSheet(`<button class="x" id="cx">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
   }
@@ -903,6 +956,7 @@
   $('#lang').value = lang;
   $('#lang').onchange = (e) => { lang = e.target.value; store.set('pp_lang', lang); mem.clear(); setTab(tab); };
   setTab('home');
+  checkWishAlerts();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});

@@ -357,3 +357,33 @@ nav button b{transition:transform .25s cubic-bezier(.2,.8,.2,1.3)}
   .bmp{animation:bmp .28s cubic-bezier(.2,.8,.2,1.4)}
   @keyframes bmp{0%{transform:scale(1)}45%{transform:scale(1.28)}100%{transform:scale(1)}}
 }
+/* v18: avvisi prezzo dei desideri */
+.walert{display:flex;align-items:center;gap:12px;width:100%;text-align:left;margin:14px 0 4px;padding:12px 14px;border-radius:16px;border:1px solid rgba(61,220,151,.45);background:linear-gradient(135deg,rgba(61,220,151,.16),rgba(61,220,151,.05));color:var(--text);font:inherit;animation:waIn .35s cubic-bezier(.2,.8,.2,1)}
+.walert>.ico{width:22px;height:22px;color:var(--up);flex:none}
+.walert div{flex:1;min-width:0}.walert b{display:block;font-size:15px}
+.walert span{display:block;font-size:13px;margin-top:2px;color:var(--text);overflow-wrap:anywhere}
+.walert .chev{color:var(--mut)}
+.walert.in{margin:0 0 12px}
+button.walert{cursor:pointer;touch-action:manipulation}
+button.walert:active{filter:brightness(1.15)}
+.wtip{margin:-4px 2px 12px}
+.row.hit{box-shadow:inset 3px 0 0 var(--up)}
+.row .p .wtg{display:block;font-size:11px;color:var(--mut);white-space:nowrap;font-variant-numeric:tabular-nums}
+.row .p .wtg.ok{color:var(--up);font-weight:700}
+.wt{margin:4px 0 12px;padding:10px 12px;border-radius:14px;background:var(--panel2)}
+.wt[hidden]{display:none}
+.wt label{display:flex;align-items:center;gap:6px}.wt label .ico{width:15px;height:15px;color:var(--acc)}
+.wtin{display:flex;align-items:center;gap:8px;margin:8px 0 6px}
+.wtin .eur{font-weight:700;color:var(--mut)}
+.wtin input{flex:1;min-width:0;height:40px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);padding:0 10px;font:inherit;font-size:16px;font-variant-numeric:tabular-nums}
+.wtin input:focus{outline:2px solid var(--acc);outline-offset:1px}
+.wtin .btn{width:auto;flex:none;height:40px}
+.wok{color:var(--up);font-weight:600}
+@keyframes waIn{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion:reduce){.walert{animation:none}}
+#hxw{margin-left:auto;display:flex}#hxw:empty{display:none}
+.wpill{border:1px solid rgba(61,220,151,.55);background:rgba(14,20,36,.72);color:var(--text);font:inherit;font-size:11px;font-weight:700;cursor:pointer;touch-action:manipulation;animation:waIn .35s cubic-bezier(.2,.8,.2,1)}
+.wpill .ico{width:13px;height:13px;color:var(--up)}
+.wpill:active{filter:brightness(1.2)}
+@media (max-width:899px){.hx.has-w .top>.pill:not(.wpill){display:none}}
+@media (prefers-reduced-motion:reduce){.wpill{animation:none}}
