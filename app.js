@@ -1,9 +1,9 @@
-/* PokéPrice v24 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
+/* PokéPrice v27 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -23,8 +23,18 @@
   let phist = store.get('pp_phist', {});   // v20: id -> [[giorno, centesimi]] storico prezzi delle carte tue (solo su questo dispositivo)
   const mem = new Map();
   let nav = 0; // token per ignorare risposte vecchie
-  const saveColl = () => store.set('pp_coll', coll);
-  const saveWish = () => store.set('pp_wish', wish);
+  // v25: se il salvataggio fallisce (memoria piena, navigazione privata) lo si dice, invece di perdere i dati in silenzio.
+  let saveBroken = false;
+  function persist(k, v) {
+    if (!store.set(k, v)) {
+      try { localStorage.removeItem('pp_cards'); } catch {} // la cache dei prezzi si può riscaricare: libera spazio e riprova
+      if (!store.set(k, v)) { if (!saveBroken) { saveBroken = true; drawSaveBar(); setTimeout(() => toast('Non riesco a salvare: scarica subito un backup'), 0); } return false; }
+    }
+    if (saveBroken) { saveBroken = false; drawSaveBar(); }
+    return true;
+  }
+  const saveColl = () => persist('pp_coll', coll);
+  const saveWish = () => persist('pp_wish', wish);
 
   /* ---------- utilità ---------- */
   let toastT;
@@ -43,6 +53,55 @@
     a.href = URL.createObjectURL(new Blob(['﻿' + text], { type: type || 'text/plain' }));
     a.download = name; document.body.appendChild(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  }
+  // v25: backup in un file. Su telefono si apre il menu Condividi (su iPhone "Salva in File"), altrimenti si scarica.
+  const backupText = () => JSON.stringify({ app: 'pokeprice', v: 2, coll, wish, hist });
+  const backupName = () => `pokeprice-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  const coarse = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
+  async function saveBackupFile() {
+    const name = backupName(), text = backupText();
+    if (coarse() && navigator.share && navigator.canShare && typeof File === 'function') {
+      try {
+        const file = new File([text], name, { type: 'application/json' });
+        if (navigator.canShare({ files: [file] })) {
+          await navigator.share({ files: [file], title: 'Backup PokéPrice' });
+          return backupDone('Backup pronto: tienilo in File o mandalo a te stesso');
+        }
+      } catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    download(name, text, 'application/json');
+    backupDone('Backup scaricato');
+  }
+  function backupDone(msg) { store.set('pp_bkp', Date.now()); store.set('pp_bsnooze', 0); toast(msg); drawNudges(); if (tab === 'coll' && ctab === 'backup') collBackup(); }
+  const IOS = isIOS(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
+  const standalone = () => navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+  const nudgeNow = () => safetyNudge({ n: Object.keys(coll).length, last: store.get('pp_bkp', null), snooze: store.get('pp_bsnooze', 0), now: Date.now(), ios: IOS, standalone: standalone() });
+  function nudgeHTML() {
+    const k = nudgeNow(); if (!k) return '';
+    const n = Object.keys(coll).length;
+    const body = k.kind === 'backup'
+      ? `<b>${k.days === null ? 'Non hai ancora un backup della collezione' : `Ultimo backup ${backupAgo(k.days)}`}</b><span>Le tue ${n} ${n === 1 ? 'carta è salvata' : 'carte sono salvate'} solo in questo browser. Un file di backup le tiene al sicuro se cambi telefono o se il browser cancella i dati.</span>
+        <div class="tools"><button class="btn small" data-nb="save">Salva backup</button><button class="btn sec small" data-nb="later">Più tardi</button></div>`
+      : `<b>Aggiungi PokéPrice alla schermata Home</b><span>Su iPhone il browser può cancellare i dati dei siti che non apri da qualche giorno. L’app aggiunta alla Home è più al sicuro, ma parte vuota: prima salva un backup, poi importalo lì.</span>
+        <div class="tools"><button class="btn small" data-nb="how">Come si fa</button><button class="btn sec small" data-nb="later">Più tardi</button></div>`;
+    return `<div class="nudge" role="status">${ico('shield')}<div>${body}</div></div>`;
+  }
+  function drawNudges() {
+    document.querySelectorAll('.safe').forEach((el) => {
+      el.innerHTML = nudgeHTML();
+      el.onclick = (e) => {
+        const b = e.target.closest('[data-nb]'); if (!b) return;
+        if (b.dataset.nb === 'save') saveBackupFile();
+        else if (b.dataset.nb === 'how') { ctab = 'backup'; store.set('pp_ctab', ctab); setTab('coll'); }
+        else { store.set('pp_bsnooze', Date.now() + NUDGE_SNOOZE_DAYS * 864e5); drawNudges(); }
+      };
+    });
+  }
+  function drawSaveBar() {
+    const el = $('#savebar'); if (!el) return;
+    el.hidden = !saveBroken;
+    el.innerHTML = saveBroken ? `<b>Non riesco a salvare sul dispositivo.</b> <span>Memoria piena o navigazione privata: le ultime modifiche potrebbero sparire chiudendo l’app.</span> <button class="btn small" id="sbk">Salva un backup ora</button>` : '';
+    if (saveBroken) $('#sbk').onclick = saveBackupFile;
   }
   const valOf = (id) => { const c = cards[id]; return c && coll[id] ? entryValue(coll[id], c.cm) : null; }; // v17: valore della voce con le varianti
   const priceOf = (id) => { const c = cards[id]; const cm = c && pickCM(c.cm); return cm ? cm.price : null; };
@@ -211,7 +270,7 @@
   const view = $('#view');
   function setTab(t) {
     tab = t; nav++;
-    document.querySelectorAll('nav button').forEach((b) => b.classList.toggle('on', b.dataset.tab === t));
+    document.querySelectorAll('nav button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === t); if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     ({ home: viewHome, search: viewSearch, sets: viewSets, scan: viewScan, coll: viewColl })[t]();
     window.scrollTo(0, 0);
     enter(t !== 'home');
@@ -303,7 +362,7 @@
           <div class="dots">${HERO.map((h, i) => `<button data-i="${i}" aria-label="${esc(h.who)}"><span></span></button>`).join('')}</div>
         </div>
       </section>
-      <div id="walert"></div>
+      <div id="walert"></div><div class="safe"></div>
       <div class="trust" data-rv><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
       <div class="kick" data-rv>Funzioni</div>
       <h3 class="sec-h" data-rv>Tutto quello che serve al collezionista</h3>
@@ -322,7 +381,7 @@
       </div>
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
     view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
-    drawWishAlert();
+    drawWishAlert(); drawNudges();
     let cur = 0;
     const n = HERO.length, hx = $('#hx'), dots = hx.querySelectorAll('.dots button');
     const layers = hx.querySelectorAll('.bg[data-i],.fg[data-i]');
@@ -376,25 +435,73 @@
   /* ---------- Cerca ---------- */
   let lastQ = store.get('pp_q', '');
   function viewSearch() {
-    view.innerHTML = `<form class="search" id="sf"><input id="q" type="search" placeholder="Nome carta, es. Charizard o Pikachu 025" value="${esc(lastQ)}" autocomplete="off"><button class="btn">Cerca</button></form><div id="res"></div>`;
+    view.innerHTML = `<form class="search" id="sf"><input id="q" type="search" placeholder="Nome o numero, es. Pikachu o 025/165" aria-label="Cerca una carta" value="${esc(lastQ)}" autocomplete="off"><button class="btn">Cerca</button></form><div id="res"></div>`;
     $('#sf').onsubmit = (e) => { e.preventDefault(); doSearch($('#q').value); };
     if (lastQ) doSearch(lastQ);
-    else $('#res').innerHTML = `<div class="empty">Cerca una carta per vedere prezzo e andamento.<br>Puoi aggiungere il numero: <i>Pikachu 025</i>.<br><br>Per spuntare le carte che hai, vai in <b>Set</b>.</div>`;
+    else $('#res').innerHTML = `<div class="empty">Cerca una carta per vedere prezzo e andamento.<br>Per nome (<i>Charizard</i>), con il numero (<i>Pikachu 025</i>)<br>o con numero e totale come stampati sulla carta (<i>025/165</i>, <i>SVP 050</i>).<br><br>Per spuntare le carte che hai, vai in <b>Set</b>.</div>`;
   }
+  // v26 (L4): si cerca per nome, per numero/totale ("025/165", anche con il nome) o per promo ("SVP 050");
+  // nei risultati filtro per set e ordine (più recenti, prezzo, nome). Il prezzo si scarica solo se serve.
+  const sf = { set: '', sort: store.get('pp_ssort', 'new') };
   async function doSearch(q) {
     q = q.trim(); lastQ = q; store.set('pp_q', q);
     const res = $('#res'); const my = ++nav;
     if (!q) { res.innerHTML = ''; return; }
+    const plan = searchPlan(q);
+    if (plan.mode === 'hint') { res.innerHTML = `<div class="empty">Con il solo numero non so di che set è.<br>Scrivi anche il totale stampato sulla carta, es. <i>${esc(plan.num)}/165</i>,<br>oppure il nome: <i>Pikachu ${esc(plan.num)}</i>.</div>`; return; }
     res.innerHTML = skeleton('grid', 8, 'Cerco…');
     try {
-      const { name, num } = parseQuery(q);
-      let list = await jget('/cards?name=' + encodeURIComponent(name));
-      if (num) list = list.filter((c) => sameNum(c.localId, num));
+      let list;
+      if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '' });
+      else {
+        list = await jget('/cards?name=' + encodeURIComponent(plan.name));
+        if (plan.num) list = list.filter((c) => sameNum(c.localId, plan.num));
+        list = list.slice().reverse(); // le più recenti prima
+      }
       if (my !== nav) return;
-      if (!list.length) { res.innerHTML = '<div class="empty">Nessuna carta trovata. Prova il nome in inglese o cambia lingua in alto.</div>'; return; }
-      list = list.slice().reverse(); // le più recenti prima
-      renderGrid(res, list, { title: `${list.length} ${list.length === 1 ? 'carta' : 'carte'}` });
+      if (!list.length) {
+        res.innerHTML = plan.mode === 'num' && plan.info.kind === 'num'
+          ? `<div class="empty">Nessuna carta numero ${esc(plan.info.num)} in un set da ${esc(plan.info.total)} carte.<br>Controlla il totale stampato in basso sulla carta, o aggiungi il nome.</div>`
+          : '<div class="empty">Nessuna carta trovata. Prova il nome in inglese o cambia lingua in alto.</div>';
+        return;
+      }
+      sf.set = '';
+      const names = new Map((await getSets().catch(() => [])).map((x) => [x.id, x.name]));
+      list.forEach((c) => { if (c.setName) names.set(setIdOf(c.id), c.setName); });
+      if (my !== nav) return;
+      drawResults(res, list, names, my, plan.mode === 'num');
     } catch (e) { if (my === nav) res.innerHTML = errBox(e); }
+  }
+  const searchTile = (c) => {
+    const q = coll[c.id] ? coll[c.id].qty : 0, p = priceOf(c.id);
+    return `<div class="card ${q ? 'own' : ''}" data-id="${esc(c.id)}">${q ? `<span class="badge">×${q}</span>` : ''}${img(c)}<div class="n">${esc(c.name)}</div><div class="s">${p !== null ? `<b class="sp">${fmtEUR(p)}</b> · ` : ''}${esc(c.id)}</div></div>`;
+  };
+  function drawResults(res, list, names, my, byNum) {
+    const sets = [...new Set(list.map((c) => setIdOf(c.id)))];
+    if (!SEARCH_SORTS.some((o) => o.id === sf.sort)) sf.sort = 'new';
+    res.innerHTML = `${list.length > 1 ? `<div class="stools">${sets.length > 1 ? `<select id="rset" aria-label="Filtra per set"><option value="">Tutti i set (${sets.length})</option>${sets.map((id) => `<option value="${esc(id)}">${esc(names.get(id) || id)}</option>`).join('')}</select>` : ''}
+      <select id="rsort" aria-label="Ordina i risultati">${SEARCH_SORTS.map((o) => `<option value="${o.id}" ${o.id === sf.sort ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div>` : ''}<div id="rlist"></div>`;
+    let loaded = false;
+    const draw = async () => {
+      const el = $('#rlist'); if (!el || my !== nav) return;
+      const byPrice = sf.sort.startsWith('price');
+      const L0 = searchRows(list, { set: sf.set }, null);
+      if (byPrice && !loaded) { // prezzi dei primi 60 risultati (gli altri restano in fondo)
+        const need = L0.slice(0, 60).map((c) => c.id).filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
+        if (need.length) {
+          el.innerHTML = skeleton('grid', 8, 'Carico i prezzi…');
+          await pool(need, (id) => getCard(id), 6); flushCards();
+          if (my !== nav || !$('#rlist')) return;
+        }
+        loaded = true;
+      }
+      const L = searchRows(list, sf, priceOf);
+      const title = `${L.length} ${L.length === 1 ? 'carta' : 'carte'}${byNum ? ' con questo numero' : ''}${sf.set ? ` in ${names.get(sf.set) || sf.set}` : ''}`;
+      renderGrid($('#rlist'), L, { title, tile: searchTile });
+    };
+    if ($('#rset')) $('#rset').onchange = (e) => { sf.set = e.target.value; loaded = false; draw(); };
+    if ($('#rsort')) $('#rsort').onchange = (e) => { sf.sort = e.target.value; store.set('pp_ssort', sf.sort); draw(); };
+    draw();
   }
 
   /* ---------- Set ---------- */
@@ -531,6 +638,7 @@
 
   /* ---------- Collezione ---------- */
   let ctab = store.get('pp_ctab', 'own');
+  let statsOpen = false;
   const cf = { q: '', set: '', sort: store.get('pp_csort', 'value') }; // v24: ricerca/filtro/ordine in Possedute
   function viewColl() {
     view.innerHTML = `<div class="seg" id="cseg"><button data-c="own">Possedute</button><button data-c="wish">Desideri</button><button data-c="backup">Backup</button></div><div id="cbody"></div>`;
@@ -546,7 +654,9 @@
     const stale = ids.filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
     const staleSet = new Set(stale); let first = true, isLoading = true;
     // v24: riepilogo, strumenti (ricerca/set/ordine) e righe in tre parti, così scrivere nella ricerca non perde il fuoco
-    body.innerHTML = '<div id="csum"></div><div id="ctools"></div><div id="crows"></div>';
+    body.innerHTML = '<div class="safe"></div><div id="csum"></div><div id="cstat"></div><div id="ctools"></div><div id="crows"></div>';
+    drawNudges();
+    let offline = false; // v25 (P2): senza rete si usano gli ultimi prezzi salvati, con la loro data
     const setOf = (id) => (cards[id] && cards[id].setName) || coll[id].setName || '';
     if (!COLL_SORTS.some((o) => o.id === cf.sort)) cf.sort = 'value';
     if (cf.set && !ids.some((id) => setOf(id) === cf.set)) cf.set = '';
@@ -581,7 +691,10 @@
       const h0 = days.length > 1 ? hist[days[0]] : null;
       const d = h0 ? pct(t.total, h0) : null;
       const mv = movers(coll, cards);
-      const summary = `<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)</div><div class="big">${loading && stale.length && !t.total ? '<i class="skb bigsk"></i>' : fmtEUR(t.total)}</div>
+      const age = pricesAge(ids, cards), old = age.oldest !== null && Date.now() - age.oldest > TTL;
+      const when = age.oldest === null ? '' : shortDay(age.oldest) === shortDay(age.newest) ? shortDay(age.oldest) : `${shortDay(age.oldest)}–${shortDay(age.newest)}`;
+      const off = offline && when ? `<div class="offl">${ico('bell')}<span><b>Sei senza rete.</b> Valori calcolati con gli ultimi prezzi salvati (del ${esc(when)}).</span></div>` : '';
+      const summary = `${off}<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)${when && !loading ? ` · <span class="pday${old ? ' old' : ''}">prezzi del ${esc(when)}</span>` : ''}</div><div class="big">${loading && stale.length && !t.total ? '<i class="skb bigsk"></i>' : fmtEUR(t.total)}</div>
         <div class="small muted">${t.copies} carte · ${ids.length} diverse${t.missing && !(loading && stale.length) ? ` · ${t.missing} senza prezzo` : ''}${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div>
         ${days.length > 1 ? `<div style="margin-top:8px">${spark(days.map((k) => hist[k]), 300, 46)}<div class="small muted">Dal ${esc(days[0])}: <span class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</span></div></div>` : '<div class="small muted" style="margin-top:6px">Lo storico del valore si costruisce giorno dopo giorno, aprendo l’app.</div>'}
         ${mv.up.length || mv.down.length ? `<div class="mv"><div><b class="up">Salgono (vs 30g)</b>${mv.up.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div><div><b class="down">Scendono (vs 30g)</b>${mv.down.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div></div><div class="muted small">Solo carte da 1 € in su.</div>` : ''}
@@ -591,20 +704,39 @@
         <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></div>`;
       $('#csum').innerHTML = summary;
       $('#csv').onclick = exportCSV;
+      drawStats(loading);
       if (first) drawTools();
       drawRows(loading);
       if (first) { first = false; rowsIn($('#crows')); }
+    };
+    // v27 (P5): statistiche (carte più care, valore per set e per rarità), in un riquadro che si apre
+    const drawStats = (loading) => {
+      const el = $('#cstat'); if (!el) return;
+      if (ids.length < 2 || (loading && stale.length)) { el.innerHTML = ''; return; }
+      const st = collStats(coll, cards, valOf);
+      if (!st.top.length) { el.innerHTML = ''; return; }
+      const bars = (list) => list.slice(0, 6).map((x) => { const w = st.total ? Math.max(2, Math.round((x.value / st.total) * 100)) : 0;
+        return `<div class="sbar"><div class="sl"><span>${esc(x.name)}</span><b>${fmtEUR(x.value)}</b></div><div class="bar"><i style="width:${w}%"></i></div><div class="muted small">${x.count} ${x.count === 1 ? 'carta' : 'carte'}${st.total ? ` · ${Math.round((x.value / st.total) * 100)}% del valore` : ''}</div></div>`; }).join('')
+        + (list.length > 6 ? `<div class="muted small">e altri ${list.length - 6}</div>` : '');
+      el.innerHTML = `<details class="stats summary"${statsOpen ? ' open' : ''}><summary><b>Statistiche</b><span class="muted small">carte più care, valore per set e per rarità</span></summary>
+        <div class="sh">Le più care (prezzo per copia)</div>${st.top.map((x, i) => `<button class="srow" data-id="${esc(x.id)}"><i>${i + 1}</i><span><b>${esc(x.name)}</b><span class="muted small">${esc(x.setName)}${x.qty > 1 ? ` · ×${x.qty}` : ''}</span></span><b>${fmtEUR(x.each)}</b></button>`).join('')}
+        <div class="sh">Valore per set</div>${bars(st.sets)}
+        <div class="sh">Valore per rarità</div>${bars(st.rarities)}
+        <p class="muted small">Prezzo Cardmarket (trend). Le carte senza prezzo contano solo nel numero.</p></details>`;
+      el.querySelector('details').ontoggle = (e) => { statsOpen = e.target.open; };
+      el.querySelectorAll('.srow').forEach((b) => (b.onclick = () => openCard(b.dataset.id)));
     };
     draw(true);
     const r = await pool(stale, (id) => getCard(id), 6);
     flushCards(); ids.forEach(notePrice);
     if (my !== nav || tab !== 'coll' || ctab !== 'own') return;
+    offline = r.fail > 0 && (navigator.onLine === false || r.fail === stale.length);
     draw(false);
-    if (ids.every((id) => priceOf(id) !== null || cards[id])) { // una rilevazione al giorno
+    if (!r.fail && ids.every((id) => priceOf(id) !== null || cards[id])) { // una rilevazione al giorno (non con prezzi vecchi)
       hist[new Date().toISOString().slice(0, 10)] = Math.round(totalValue(coll, cards).total * 100) / 100;
       store.set('pp_hist', hist); draw(false);
     }
-    if (r.fail) toast(`${r.fail} carte senza risposta`);
+    if (r.fail && !offline) toast(`${r.fail} carte senza risposta`);
   }
   // v15: righe della collezione che entrano a cascata solo al primo disegno
   function rowsIn(el) { el.classList.add('rani'); setTimeout(() => el.classList.remove('rani'), 900); }
@@ -642,9 +774,11 @@
     pool(stale, (id) => getCard(id), 6).then(() => { flushCards(); ids.forEach(notePrice); draw(false); });
   }
   function collBackup() {
+    const last = daysSince(store.get('pp_bkp', null), Date.now()), n = Object.keys(coll).length;
     $('#cbody').innerHTML = `<div class="summary"><b>Backup e trasferimento</b>
       <p class="small muted">La collezione sta solo in questo browser. Su iPhone l’app aggiunta alla Home e Safari hanno dati separati. Per spostarla tra PC e telefono, o per sicurezza, usa uno dei due metodi.</p>
-      <div class="tools"><button class="btn sec small" id="bx">Scarica backup (file)</button><button class="btn sec small" id="bi">Importa file…</button></div>
+      <div class="bstat${n && (last === null || last >= 14) ? ' warn' : ''}" id="bstat">Ultimo backup su file: <b>${backupAgo(last)}</b>${n ? ` · ${n} ${n === 1 ? 'carta' : 'carte'} in collezione` : ''}</div>
+      <div class="tools"><button class="btn small" id="bx">Salva backup (file)</button><button class="btn sec small" id="bi">Importa file…</button></div>
       <input type="file" id="bf" accept=".json,application/json,text/plain" hidden>
       <hr><b class="small">Codice di trasferimento</b>
       <p class="small muted">Copia il codice qui, incollalo sull’altro dispositivo (anche via messaggio o nota). Contiene carte e quantità.</p>
@@ -655,7 +789,10 @@
       <p class="small muted">Una carta per riga, con numero e totale come sono stampati: <code>Pikachu 025/165</code>, <code>2x 006/165</code>, <code>SVP 050</code>. Va bene anche il CSV esportato da PokéPrice. Prima di aggiungere ti mostro cosa ho trovato.</p>
       <textarea id="lt" placeholder="Pikachu 025/165&#10;2x Charizard ex 199/165&#10;SVP 050"></textarea>
       <div class="tools"><button class="btn small" id="lgo">Cerca le carte</button></div><div id="lres"></div></div>`;
-    $('#bx').onclick = () => download(`pokeprice-backup-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ app: 'pokeprice', v: 2, coll, wish, hist }), 'application/json');
+    $('#bx').onclick = saveBackupFile;
+    if (IOS && !standalone()) $('#cbody').insertAdjacentHTML('afterbegin', `<div class="summary" id="ihome"><b>${ico('shield')} Su iPhone: aggiungi PokéPrice alla Home</b>
+      <p class="small muted">Il browser può cancellare i dati dei siti che non apri da qualche giorno (Safari lo fa dopo 7 giorni senza visite). L’app aggiunta alla schermata Home è più al sicuro, ma ha dati suoi e parte vuota.</p>
+      <ol class="small isteps"><li>Qui sotto tocca <b>Salva backup</b> e tieni il file (per esempio in File).</li><li>Nel browser tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi alla schermata Home</b>.</li><li>Apri PokéPrice dalla Home, vai in Collezione › Backup, tocca <b>Importa file…</b> e scegli il backup.</li></ol></div>`);
     $('#bi').onclick = () => $('#bf').click();
     $('#bf').onchange = async (e) => { const f = e.target.files[0]; if (f) { $('#ct').value = await f.text(); toast('File letto: scegli come importarlo e premi Importa'); } e.target.value = ''; };
     $('#cc').onclick = async () => toast((await copyText(toCode({ coll, wish }))) ? 'Codice copiato' : 'Copia non riuscita');
@@ -985,7 +1122,7 @@
         saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Desideri';
         $('#wtrow').hidden = !wish[id]; $('#wti').value = ''; syncWT(); drawWishAlert(); syncPH();
       };
-    } catch (e) { openSheet(`<button class="x" id="cx">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
+    } catch (e) { openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
   }
 
 
@@ -1273,15 +1410,34 @@
     const qn = $('#qn'); if (qn && scanBest === r.id) qn.textContent = coll[r.id] ? 'In collezione: ×' + coll[r.id].qty : '';
   }
 
+  /* ---------- v27 (L5): accessibilità ---------- */
+  // Carte, righe e set sono <div> toccabili: diventano raggiungibili con Tab e si aprono con Invio o Spazio.
+  const TAPPABLE = '.card[data-id],.row[data-id],.set[data-id]';
+  const markTappable = (root) => root.querySelectorAll(TAPPABLE).forEach((el) => {
+    if (el.hasAttribute('tabindex')) return;
+    el.setAttribute('tabindex', '0'); el.setAttribute('role', 'button');
+    const n = el.querySelector('.n, .t b'); if (n && !el.hasAttribute('aria-label')) el.setAttribute('aria-label', n.textContent.trim());
+  });
+  if ('MutationObserver' in window) {
+    const mo = new MutationObserver(() => { markTappable(view); markTappable($('#pane')); });
+    mo.observe(view, { childList: true, subtree: true }); mo.observe($('#pane'), { childList: true, subtree: true });
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const el = e.target.closest && e.target.closest(TAPPABLE);
+    if (el && el === e.target) { e.preventDefault(); el.click(); }
+  });
+
   /* ---------- avvio ---------- */
   document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
   $('#lang').value = lang;
   $('#lang').onchange = (e) => { lang = e.target.value; store.set('pp_lang', lang); mem.clear(); setTab(tab); };
   setTab('home');
   checkWishAlerts();
-  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
+  try { if (Object.keys(coll).length && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
+  if (!store.set('pp_ok', 1)) { saveBroken = true; drawSaveBar(); } // v25: memoria non scrivibile (es. navigazione privata)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.__pp = { openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; } }; // per i test
+  window.__pp = { openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; }, get saveBroken() { return saveBroken; } }; // per i test
 })();

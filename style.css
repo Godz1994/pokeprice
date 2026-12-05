@@ -469,3 +469,54 @@ body.nolive-scroll{overflow:hidden}
 .cmrow .cmlink{margin:0}
 .shr{display:inline-flex;align-items:center;gap:6px}
 .shr .ico{width:16px;height:16px}
+
+/* ---------- v25: dati al sicuro e prezzi senza rete ---------- */
+#savebar{position:sticky;top:calc(52px + env(safe-area-inset-top));z-index:4;margin:0;padding:10px 14px;background:#4a1f26;border-bottom:1px solid var(--down);font-size:14px;display:flex;flex-wrap:wrap;gap:6px 10px;align-items:center}
+#savebar[hidden]{display:none}
+#savebar span{color:#ffd9d9;flex:1 1 220px}
+#savebar .btn{background:var(--down);color:#1a0a0a}
+.safe:empty{display:none}
+.nudge{display:flex;gap:12px;align-items:flex-start;margin:14px 0 12px;padding:12px 14px;border-radius:16px;border:1px solid rgba(255,203,5,.4);background:linear-gradient(135deg,rgba(255,203,5,.13),rgba(255,203,5,.03));animation:waIn .35s cubic-bezier(.2,.8,.2,1)}
+.nudge>.ico{width:22px;height:22px;color:var(--acc);flex:none;margin-top:2px}
+.nudge>div{flex:1;min-width:0}.nudge b{display:block;font-size:15px}
+.nudge span{display:block;font-size:13px;margin-top:3px;color:var(--text)}
+.nudge .tools{margin-top:10px}
+#cbody>.safe .nudge{margin-top:0}
+.offl{display:flex;gap:10px;align-items:center;margin:0 0 12px;padding:10px 12px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);font-size:13px}
+.offl .ico{width:18px;height:18px;color:var(--acc);flex:none}
+.pday{white-space:nowrap}.pday.old{color:var(--acc)}
+.bstat{margin:6px 0 10px;padding:8px 10px;border-radius:10px;background:var(--panel2);font-size:13px}
+.bstat.warn{border:1px solid rgba(255,203,5,.45)}
+#ihome b .ico{width:18px;height:18px;vertical-align:-3px;color:var(--acc)}
+.isteps{margin:6px 0 0;padding-left:20px}.isteps li{margin:4px 0}
+@media (prefers-reduced-motion:reduce){.nudge{animation:none}}
+
+/* ---------- v26: filtri nei risultati di Cerca ---------- */
+.stools{display:flex;gap:8px;margin:0 0 10px}
+.stools select{flex:1;min-width:0;padding:8px 10px;border-radius:10px;font-size:14px;text-overflow:ellipsis}
+.stools select#rsort{flex:0 0 auto}
+@media(min-width:700px){.stools select{max-width:260px;flex:0 1 auto}}
+.card .s .sp{color:var(--acc);font-weight:700}
+
+/* ---------- v27: statistiche della collezione ---------- */
+.stats>summary{list-style:none;cursor:pointer;display:flex;flex-direction:column;gap:2px;position:relative;padding-right:28px;min-height:44px;justify-content:center}
+.stats>summary::-webkit-details-marker{display:none}
+.stats>summary::after{content:"";position:absolute;right:6px;top:50%;width:9px;height:9px;border-right:2px solid var(--mut);border-bottom:2px solid var(--mut);transform:translateY(-70%) rotate(45deg);transition:transform .2s}
+.stats[open]>summary::after{transform:translateY(-30%) rotate(-135deg)}
+.stats .sh{margin:14px 0 6px;font-size:13px;font-weight:700;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.srow{display:flex;align-items:center;gap:10px;width:100%;text-align:left;background:none;border:0;border-top:1px solid var(--line);padding:8px 0;min-height:44px;cursor:pointer}
+.srow>i{font-style:normal;width:22px;height:22px;border-radius:50%;background:var(--panel2);display:grid;place-items:center;font-size:12px;flex:none}
+.srow>span{flex:1;min-width:0}.srow>span b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.srow>span span{display:block}
+.srow>b{color:var(--acc);white-space:nowrap}
+.sbar{margin:8px 0}.sbar .sl{display:flex;justify-content:space-between;gap:10px}.sbar .sl span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sbar .bar{margin:4px 0 2px}
+@media (prefers-reduced-motion:reduce){.stats>summary::after{transition:none}}
+
+/* ---------- v27 (L5): accessibilità ---------- */
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.card:focus-visible,.row:focus-visible,.set:focus-visible{outline-offset:3px}
+/* zona di tocco di almeno 44px senza cambiare l'aspetto */
+.x,.btn.small,.seg button,.qty button,.vq button,.conds .cond{position:relative}
+.x::after,.btn.small::after,.seg button::after,.qty button::after,.vq button::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
+nav button{min-height:52px}
+.conds .cond::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}

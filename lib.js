@@ -783,6 +783,87 @@
   }
   const collSets = (ids, setOf) => [...new Set(ids.map(setOf).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'it'));
 
+  /* ---------- v25: dati al sicuro (L1) e prezzi senza rete (P2) ---------- */
+  const BACKUP_DAYS = 14, NUDGE_SNOOZE_DAYS = 7, NUDGE_MIN_NEVER = 3;
+  // Giorni interi passati da un istante (ms); null se l'istante manca o è nel futuro.
+  function daysSince(ts, now) {
+    if (!(Number(ts) > 0) || !(Number(now) >= Number(ts))) return null;
+    return Math.floor((now - ts) / 864e5);
+  }
+  const backupAgo = (d) => (d === null || d === undefined ? 'mai' : d === 0 ? 'oggi' : d === 1 ? 'ieri' : `${d} giorni fa`);
+  // iPhone/iPad (anche iPad che si presenta come Mac con il touch)
+  const isIOS = (ua, platform, touch) => /iPhone|iPad|iPod/.test(String(ua || '')) || (platform === 'MacIntel' && Number(touch) > 1);
+  // Quale promemoria mostrare: backup (mai fatto con almeno 3 carte, o più vecchio di 14 giorni),
+  // altrimenti su iPhone nel browser l'invito ad aggiungere l'app alla Home. "Più tardi" lo zittisce per 7 giorni.
+  function safetyNudge(o) {
+    const { n, last, snooze, now, ios, standalone } = o || {};
+    if (!(n > 0) || (Number(snooze) > now)) return null;
+    const d = daysSince(last, now);
+    if (d === null ? n >= NUDGE_MIN_NEVER : d >= BACKUP_DAYS) return { kind: 'backup', days: d };
+    if (ios && !standalone) return { kind: 'install' };
+    return null;
+  }
+  // Data dei prezzi salvati per le carte indicate: il più vecchio e il più recente (ms), null se nessuno.
+  function pricesAge(ids, cards) {
+    let oldest = null, newest = null;
+    for (const id of ids || []) {
+      const c = cards && cards[id]; if (!c || !(c.t > 0) || !c.cm) continue;
+      if (oldest === null || c.t < oldest) oldest = c.t;
+      if (newest === null || c.t > newest) newest = c.t;
+    }
+    return { oldest, newest };
+  }
+  const shortDay = (ts) => { const d = new Date(ts); return isNaN(d) ? '' : `${d.getDate()} ${['gen', 'feb', 'mar', 'apr', 'mag', 'giu', 'lug', 'ago', 'set', 'ott', 'nov', 'dic'][d.getMonth()]}`; };
+
+  /* ---------- v26: Cerca per numero/totale, filtro set e ordine (L4) ---------- */
+  const NUM_RE = /(?<![A-Za-z0-9])(?:[A-Za-z]{2,3}\s?)?[0-9OIl|]{1,4}\s*\/\s*(?:[A-Za-z]{2,3}\s?)?[0-9OIl|]{1,4}/;
+  const PROMO_RE = /(?<![A-Za-z])(SWSH|SVP|HGSS|MEP|SV|SM|XY|BW|DP|ME)\s?-?\s?[0-9OIl]{3,4}(?![0-9])/i;
+  const cleanName = (s) => String(s).replace(/[#,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  // Come cercare un testo: 'num' (numero/totale o promo, con nome facoltativo), 'name' (nome e numero facoltativo),
+  // 'hint' (solo un numero senza totale: serve il totale), null (vuoto).
+  function searchPlan(q) {
+    const s = String(q || '').trim(); if (!s) return null;
+    let info = parseCollector(s);
+    if (!info) { info = parseCollector(s.toUpperCase()); if (info && info.kind !== 'promo') info = null; }
+    if (info) return { mode: 'num', info, name: cleanName(s.replace(info.kind === 'promo' ? PROMO_RE : NUM_RE, ' ')) || null };
+    if (/^#?\s*\d{1,3}$/.test(s)) return { mode: 'hint', num: s.replace(/\D/g, '') };
+    const { name, num } = parseQuery(s);
+    return { mode: 'name', name, num };
+  }
+  const setIdOf = (id) => { const s = String(id || ''), k = s.lastIndexOf('-'); return k > 0 ? s.slice(0, k) : ''; };
+  const SEARCH_SORTS = [
+    { id: 'new', label: 'Più recenti' }, { id: 'price-desc', label: 'Prezzo: dal più alto' },
+    { id: 'price-asc', label: 'Prezzo: dal più basso' }, { id: 'name', label: 'Nome' },
+  ];
+  // Filtra per set e ordina i risultati. priceOf(id) -> prezzo o null (senza prezzo sempre in fondo). Non cambia la lista data.
+  function searchRows(list, o, priceOf) {
+    const set = o && o.set, sort = o && o.sort;
+    let L = (list || []).filter((c) => !set || setIdOf(c.id) === set);
+    if (sort === 'name') L = L.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'it'));
+    else if (sort === 'price-desc' || sort === 'price-asc') {
+      const k = sort === 'price-desc' ? -1 : 1, pr = (c) => { const p = priceOf ? priceOf(c.id) : null; return pos(p) ? p : null; };
+      L = L.map((c, i) => ({ c, i, p: pr(c) })).sort((a, b) => (a.p === null) - (b.p === null) || (a.p !== null && k * (a.p - b.p)) || a.i - b.i).map((x) => x.c);
+    }
+    return L;
+  }
+
+  /* ---------- v27: statistiche della collezione (P5) ---------- */
+  // Valore per set e per rarità e carte più care (prezzo per copia). valOf(id) -> valore della voce o null.
+  function collStats(coll, cards, valOf, top = 5) {
+    const bySet = new Map(), byRar = new Map(), cardsList = [];
+    const add = (m, k, v, q) => { const x = m.get(k) || { name: k, value: 0, count: 0, priced: 0 }; x.count += q; if (v !== null) { x.value += v; x.priced++; } m.set(k, x); };
+    for (const [id, e] of Object.entries(coll || {})) {
+      const q = Number(e && e.qty) || 0; if (q <= 0) continue;
+      const c = (cards && cards[id]) || {}, v = valOf ? valOf(id) : null, vv = pos(v) ? v : null;
+      add(bySet, c.setName || e.setName || 'Set sconosciuto', vv, q);
+      add(byRar, c.rarity || 'Rarità non indicata', vv, q);
+      if (vv !== null) cardsList.push({ id, name: c.name || e.name || id, setName: c.setName || e.setName || '', each: Math.round((vv / q) * 100) / 100, value: vv, qty: q });
+    }
+    const ord = (m) => [...m.values()].map((x) => ({ ...x, value: Math.round(x.value * 100) / 100 })).sort((a, b) => b.value - a.value || b.count - a.count || a.name.localeCompare(b.name, 'it'));
+    const total = cardsList.reduce((s, x) => s + x.value, 0);
+    return { sets: ord(bySet), rarities: ord(byRar), top: cardsList.sort((a, b) => b.each - a.each || a.name.localeCompare(b.name, 'it')).slice(0, top), total: Math.round(total * 100) / 100 };
+  }
+
   /* ---------- v24: immagine da condividere ---------- */
   // Accorcia un testo con "…" finché measure(testo) <= max (measure = larghezza in px, es. ctx.measureText).
   function fitText(text, max, measure) {
@@ -793,6 +874,8 @@
   }
 
   const api = {
+    BACKUP_DAYS, NUDGE_SNOOZE_DAYS, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay,
+    searchPlan, setIdOf, SEARCH_SORTS, searchRows, collStats,
     buyOf, entryGain, collGain, fold, COLL_SORTS, collRows, collSets, fitText,
     liveFrame, CARD_RATIO, skewAngle, deskewDeg,
     scanLogGroups, scanLogRemove, scanUndoEntry,

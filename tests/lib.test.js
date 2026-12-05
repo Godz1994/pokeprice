@@ -157,4 +157,43 @@ const ids=Object.keys(INFO), inf=(id)=>INFO[id];
 t('collRows: ordini', ()=>{ assert.deepStrictEqual(PP.collRows(ids,{sort:'value'},inf),['swsh7-218','sv1-10','sv1-1','sv1-2']); assert.deepStrictEqual(PP.collRows(ids,{sort:'gain'},inf),['sv1-1','swsh7-218','sv1-10','sv1-2']); assert.deepStrictEqual(PP.collRows(ids,{sort:'name'},inf),['sv1-10','sv1-1','sv1-2','swsh7-218']); assert.deepStrictEqual(PP.collRows(ids,{sort:'set'},inf),['swsh7-218','sv1-1','sv1-2','sv1-10']); assert.strictEqual(PP.collRows(ids,{sort:'boh'},inf)[0],'swsh7-218'); });
 t('collRows: ricerca senza accenti e filtro set', ()=>{ assert.deepStrictEqual(PP.collRows(ids,{q:'pokemon'},inf),['sv1-2']); assert.deepStrictEqual(PP.collRows(ids,{q:'  RAY  vmax'},inf),['swsh7-218']); assert.deepStrictEqual(PP.collRows(ids,{q:'skies'},inf),['swsh7-218']); assert.deepStrictEqual(PP.collRows(ids,{set:'Evolving Skies'},inf),['swsh7-218']); assert.deepStrictEqual(PP.collRows(ids,{q:'pika',set:'Evolving Skies'},inf),[]); assert.deepStrictEqual(PP.collSets(ids,(id)=>INFO[id].setName),['Evolving Skies','Scarlatto e Violetto']); });
 t('fitText', ()=>{ const m=(s)=>s.length*10; assert.strictEqual(PP.fitText('Pikachu',100,m),'Pikachu'); const r=PP.fitText('Rayquaza VMAX alternativa',100,m); assert(m(r)<=100 && r.endsWith('…'), r); assert.strictEqual(PP.fitText(null,100,m),''); });
-console.log('OK', n, 'test passati (v24)');
+// v25 dati al sicuro e prezzi offline
+const D=864e5, NOW=Date.UTC(2026,11,5,12);
+t('daysSince/backupAgo', ()=>{ assert.strictEqual(PP.daysSince(NOW-3*D-1000,NOW),3); assert.strictEqual(PP.daysSince(null,NOW),null); assert.strictEqual(PP.daysSince(NOW+D,NOW),null); assert.strictEqual(PP.backupAgo(null),'mai'); assert.strictEqual(PP.backupAgo(0),'oggi'); assert.strictEqual(PP.backupAgo(1),'ieri'); assert.strictEqual(PP.backupAgo(20),'20 giorni fa'); });
+t('isIOS', ()=>{ assert(PP.isIOS('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)','iPhone',5)); assert(PP.isIOS('Mozilla/5.0 (Macintosh)','MacIntel',5)); assert(!PP.isIOS('Mozilla/5.0 (Macintosh)','MacIntel',0)); assert(!PP.isIOS('Mozilla/5.0 (Linux; Android 14)','Linux',5)); assert(!PP.isIOS(null)); });
+t('safetyNudge', ()=>{ const b={n:5,now:NOW,ios:false,standalone:false};
+  assert.strictEqual(PP.safetyNudge({...b,n:0}),null);
+  assert.deepStrictEqual(PP.safetyNudge(b),{kind:'backup',days:null});
+  assert.strictEqual(PP.safetyNudge({...b,n:2}),null); // poche carte e mai fatto: niente
+  assert.strictEqual(PP.safetyNudge({...b,last:NOW-3*D}),null);
+  assert.deepStrictEqual(PP.safetyNudge({...b,last:NOW-14*D}),{kind:'backup',days:14});
+  assert.strictEqual(PP.safetyNudge({...b,snooze:NOW+D}),null);
+  assert.deepStrictEqual(PP.safetyNudge({...b,snooze:NOW-1}),{kind:'backup',days:null});
+  assert.deepStrictEqual(PP.safetyNudge({...b,last:NOW-D,ios:true}),{kind:'install'});
+  assert.strictEqual(PP.safetyNudge({...b,last:NOW-D,ios:true,standalone:true}),null);
+  assert.deepStrictEqual(PP.safetyNudge({...b,n:1,ios:true}),{kind:'install'}); assert.strictEqual(PP.safetyNudge(null),null); });
+t('pricesAge/shortDay', ()=>{ const c={a:{t:NOW-2*D,cm:{trend:1}},b:{t:NOW,cm:{trend:1}},x:{t:NOW-9*D,cm:null}}; assert.deepStrictEqual(PP.pricesAge(['a','b','x','zz'],c),{oldest:NOW-2*D,newest:NOW}); assert.deepStrictEqual(PP.pricesAge([],c),{oldest:null,newest:null}); assert.strictEqual(PP.shortDay(new Date(2026,11,3,10).getTime()),'3 dic'); assert.strictEqual(PP.shortDay(NaN),''); });
+// v26 Cerca per numero
+t('searchPlan', ()=>{ let r=PP.searchPlan('025/165'); assert.strictEqual(r.mode,'num'); assert.strictEqual(r.info.num,'025'); assert.strictEqual(r.info.total,'165'); assert.strictEqual(r.name,null);
+  r=PP.searchPlan('Pikachu 025/165'); assert.strictEqual(r.mode,'num'); assert.strictEqual(r.name,'Pikachu');
+  r=PP.searchPlan('svp 050'); assert.strictEqual(r.mode,'num'); assert.strictEqual(r.info.kind,'promo'); assert.strictEqual(r.info.prefix,'SVP'); assert.strictEqual(r.name,null);
+  r=PP.searchPlan('Pikachu SWSH074'); assert.strictEqual(r.info.prefix,'SWSH'); assert.strictEqual(r.name,'Pikachu');
+  assert.deepStrictEqual(PP.searchPlan('025'),{mode:'hint',num:'025'});
+  assert.deepStrictEqual(PP.searchPlan('Pikachu 025'),{mode:'name',name:'Pikachu',num:'025'});
+  assert.deepStrictEqual(PP.searchPlan('Charizard'),{mode:'name',name:'Charizard',num:null});
+  assert.deepStrictEqual(PP.searchPlan('Mew ex'),{mode:'name',name:'Mew ex',num:null}); assert.strictEqual(PP.searchPlan('  '),null); });
+t('searchRows: set e ordine', ()=>{ const L=[{id:'sv1-2',name:'Zubat',localId:'2'},{id:'sv1-10',name:'Abra',localId:'10'},{id:'swsh7-5',name:'Abra',localId:'5'},{id:'sv1-3',name:'Mew',localId:'3'}]; const pr={'sv1-2':5,'sv1-10':1,'swsh7-5':9};
+  assert.strictEqual(PP.setIdOf('swsh4.5sv-SV001'),'swsh4.5sv'); assert.strictEqual(PP.setIdOf('x'),'');
+  assert.deepStrictEqual(PP.searchRows(L,{set:'sv1'}).map(c=>c.id),['sv1-2','sv1-10','sv1-3']);
+  assert.deepStrictEqual(PP.searchRows(L,{sort:'price-desc'},(id)=>pr[id]??null).map(c=>c.id),['swsh7-5','sv1-2','sv1-10','sv1-3']);
+  assert.deepStrictEqual(PP.searchRows(L,{sort:'price-asc'},(id)=>pr[id]??null).map(c=>c.id),['sv1-10','sv1-2','swsh7-5','sv1-3']);
+  assert.deepStrictEqual(PP.searchRows(L,{sort:'name'}).map(c=>c.id),['sv1-10','swsh7-5','sv1-3','sv1-2']);
+  assert.deepStrictEqual(PP.searchRows(L,{sort:'new'}).map(c=>c.id),L.map(c=>c.id)); assert.strictEqual(L[0].id,'sv1-2'); });
+// v27 statistiche
+t('collStats', ()=>{ const coll={a:{qty:2,setName:'S1'},b:{qty:1},c:{qty:1,setName:'S2'},d:{qty:0}}; const cards={a:{name:'A',setName:'S1',rarity:'Rare'},b:{name:'B',setName:'S2',rarity:'Common'},c:{name:'C',setName:'S2'}}; const v={a:10,b:6,c:null};
+  const r=PP.collStats(coll,cards,(id)=>v[id]??null);
+  assert.deepStrictEqual(r.sets.map(x=>[x.name,x.value,x.count,x.priced]),[['S1',10,2,1],['S2',6,2,1]]);
+  assert.deepStrictEqual(r.rarities.map(x=>x.name),['Rare','Common','Rarità non indicata']);
+  assert.deepStrictEqual(r.top.map(x=>[x.id,x.each]),[['b',6],['a',5]]); assert.strictEqual(r.total,16);
+  assert.deepStrictEqual(PP.collStats({},{},null),{sets:[],rarities:[],top:[],total:0}); });
+console.log('OK', n, 'test passati (v27)');

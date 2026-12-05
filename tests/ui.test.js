@@ -74,6 +74,8 @@ const SEED = {
 
 async function run(browser, base, png, label, opt) {
   const ctx = await browser.newContext({ ...opt, serviceWorkers: 'block' });
+  const ios = /iPhone/.test(opt.userAgent || ''), mobile = !!opt.hasTouch;
+  let offline = false; // v25: simula TCGdex irraggiungibile
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -81,6 +83,7 @@ async function run(browser, base, png, label, opt) {
   await ctx.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
+    if (offline && u.startsWith('https://api.tcgdex.net/')) return route.abort('internetdisconnected');
     if (u.startsWith('https://api.tcgdex.net/')) { const j = api(u); return j ? route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(j) }) : route.fulfill({ status: 404, body: '' }); }
     if (u.startsWith('https://assets.tcgdex.net/')) return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: png });
     return route.fulfill({ status: 404, body: '' }); // pokemontcg.io, Scrydex, Limitless, CDN: non raggiungibili
@@ -96,9 +99,35 @@ async function run(browser, base, png, label, opt) {
   const tab = async (t) => { await page.click(`nav [data-tab="${t}"]`); await page.waitForTimeout(250); };
 
   await page.goto(base + '/index.html'); await page.waitForSelector('#view *'); await page.waitForTimeout(600); await shot('home'); await noHScroll('home');
+  // v25: promemoria backup in Home (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
+  assert(/Non hai ancora un backup/.test(await page.textContent('.safe')), 'promemoria backup in Home');
+  await page.click('.safe [data-nb="later"]'); assert.strictEqual(await page.locator('.safe .nudge').count(), 0, 'più tardi');
+  assert(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_bsnooze')) > Date.now() + 6 * 864e5), 'rinvio 7 giorni');
+  await page.evaluate(() => localStorage.removeItem('pp_bsnooze'));
 
   await tab('search'); await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter');
   await page.waitForSelector('#res .card'); assert.strictEqual(await page.locator('#res .card').count(), 2, 'ricerca pikachu'); await noHScroll('cerca');
+  // v26 (L4): ordine per prezzo (scarica i prezzi), filtro per set, ricerca con numero/totale e promo
+  await page.selectOption('#rsort', 'price-desc'); await page.waitForFunction(() => document.querySelectorAll('#res .card .sp').length === 2);
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-238', 'sv08-025'], 'ordine per prezzo');
+  await page.selectOption('#rsort', 'price-asc'); await page.waitForTimeout(100);
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-025', 'sv08-238'], 'prezzo crescente');
+  assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_ssort'))), 'price-asc', 'ordine ricordato');
+  await page.selectOption('#rsort', 'new');
+  await page.fill('#q', 'a'); await page.press('#q', 'Enter'); await page.waitForSelector('#rset');
+  const nAll = await page.locator('#res .card').count();
+  await page.selectOption('#rset', 'swsh7'); await page.waitForTimeout(100);
+  const ids7 = await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id));
+  assert(ids7.length > 0 && ids7.length < nAll && ids7.every((id) => id.startsWith('swsh7-')), 'filtro set nei risultati');
+  assert(/in Evolving Skies/.test(await page.textContent('#res')), 'titolo con il set');
+  await page.fill('#q', '025/191'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-025'], 'ricerca 025/191');
+  await page.fill('#q', '025/999'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .empty');
+  assert(/Nessuna carta numero 025 in un set da 999/.test(await page.textContent('#res')), 'totale sbagliato');
+  await page.fill('#q', '025'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .empty');
+  assert(/Scrivi anche il totale/.test(await page.textContent('#res')), 'solo numero');
+  await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
+  await shot('cerca');
 
   await tab('sets'); await page.waitForTimeout(400); await noHScroll('set');
 
@@ -109,6 +138,22 @@ async function run(browser, base, png, label, opt) {
   assert(/\+100,00/.test(sum.replace(/\s/g, '')), 'guadagno Rayquaza 400-300: ' + sum);
   assert(/Dal /.test(sum), 'storico valore con 2+ giorni');
   assert.strictEqual(await page.$eval('#crows .row', (r) => r.dataset.id), 'swsh7-218', 'ordine per valore');
+  // v27 (P5): statistiche
+  await page.click('#cstat summary'); await page.waitForSelector('#cstat .srow');
+  assert.deepStrictEqual(await page.$$eval('#cstat .srow', (r) => r.map((x) => x.dataset.id)), ['swsh7-218', 'swsh8-271', 'sv08-025'], 'carte più care');
+  const stx = await page.textContent('#cstat');
+  assert(/Valore per set/.test(stx) && /Evolving Skies/.test(stx) && /Rare/.test(stx) && /3 carte/.test(stx), 'statistiche per set e rarità');
+  await noHScroll('statistiche'); await shot('statistiche');
+  await page.click('#cstat summary');
+  // v27 (L5): tastiera e ruoli
+  const rr = await page.$eval('#crows .row', (r) => [r.getAttribute('role'), r.getAttribute('tabindex'), r.getAttribute('aria-label')]);
+  assert.deepStrictEqual(rr, ['button', '0', 'Rayquaza VMAX'], 'riga accessibile');
+  await page.focus('#crows .row[data-id="swsh7-218"]'); await page.keyboard.press('Enter'); await page.waitForSelector('#cx');
+  assert.strictEqual(await page.$eval('#cx', (b) => b.getAttribute('aria-label')), 'Chiudi', 'chiudi con etichetta');
+  const small = await page.$$eval('#pane button, nav button', (bs) => bs.filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'); const h = Math.max(r.height, parseFloat(a.height) || 0), w = Math.max(r.width, parseFloat(a.width) || 0); return h < 43.5 || (w < 43.5 && !b.closest('.conds')) ? (b.id || b.className || b.textContent.trim().slice(0, 20)) + ' ' + Math.round(w) + 'x' + Math.round(h) : null; }).filter(Boolean));
+  assert.deepStrictEqual(small, [], 'tocchi sotto 44px nella scheda');
+  await page.click('#cx'); await page.waitForTimeout(300);
+  assert.strictEqual(await page.$eval('nav [data-tab="coll"]', (b) => b.getAttribute('aria-current')), 'page', 'scheda attiva annunciata');
   await shot('coll');
   await page.fill('#cq', 'gengar'); await page.waitForTimeout(100);
   assert.deepStrictEqual(await page.$$eval('#crows .row', (r) => r.map((x) => x.dataset.id)), ['swsh8-271'], 'ricerca nella collezione');
@@ -140,6 +185,47 @@ async function run(browser, base, png, label, opt) {
   await page.waitForTimeout(300);
   assert(/2 carte su 3/.test(await page.textContent('#csum')), 'riepilogo aggiornato dopo acquisto');
 
+  // v25: salvataggio che fallisce -> barra rossa con "Salva un backup ora"; quando torna a funzionare sparisce
+  assert(await page.isHidden('#savebar'), 'barra nascosta');
+  await page.evaluate(() => { window.__realSet = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k === 'pp_coll') throw new DOMException('pieno', 'QuotaExceededError'); return window.__realSet.call(this, k, v); }; });
+  await page.click('#crows .row[data-id="sv08-025"]'); await page.waitForSelector('#bui'); await page.fill('#bui', '1'); await page.click('#bus');
+  await page.waitForSelector('#savebar:not([hidden])'); assert(/Non riesco a salvare/.test(await page.textContent('#savebar')), 'barra errore salvataggio');
+  assert(await page.evaluate(() => window.__pp.saveBroken), 'stato errore');
+  await shot('salvataggio-fallito');
+  await page.evaluate(() => { Storage.prototype.setItem = window.__realSet; });
+  await page.fill('#bui', '2'); await page.click('#bus'); await page.waitForSelector('#savebar', { state: 'hidden' });
+  assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_coll'))['sv08-025'].buy), 2, 'salvato dopo il ripristino');
+  await page.click('#cx'); await page.waitForSelector('#crows .row');
+
+  // v25: Backup -> Salva backup: menu Condividi su telefono, file scaricato su computer; poi "Ultimo backup oggi"
+  await page.click('#cseg [data-c="backup"]'); await page.waitForSelector('#bstat');
+  assert(/mai/.test(await page.textContent('#bstat')), 'mai fatto backup');
+  assert.strictEqual(await page.locator('#ihome').count(), ios ? 1 : 0, 'istruzioni iPhone solo su iPhone');
+  await page.evaluate(() => { window.__shared = null; });
+  if (mobile) {
+    await page.click('#bx'); await page.waitForFunction(() => window.__shared);
+    const f = await page.evaluate(() => window.__shared);
+    assert(f.type === 'application/json' && /^pokeprice-backup-\d{4}-\d\d-\d\d\.json$/.test(f.name), 'backup condiviso ' + f.name);
+    const txt = Buffer.from(f.url.split(',')[1], 'base64').toString('utf8'); assert.strictEqual(Object.keys(JSON.parse(txt).coll).length, 3, 'contenuto backup');
+  } else {
+    const [dl] = await Promise.all([page.waitForEvent('download'), page.click('#bx')]);
+    assert(/^pokeprice-backup-.*\.json$/.test(dl.suggestedFilename()), 'backup scaricato');
+  }
+  await page.waitForFunction(() => /oggi/.test(document.querySelector('#bstat').textContent));
+  await noHScroll('backup'); await shot('backup');
+  await tab('home'); await page.waitForTimeout(200);
+  if (ios) assert(/Aggiungi PokéPrice alla schermata Home/.test(await page.textContent('.safe')), 'invito Home su iPhone');
+  else assert.strictEqual(await page.locator('.safe .nudge').count(), 0, 'nessun promemoria dopo il backup');
+
+  // v25 (P2): senza rete la Collezione usa gli ultimi prezzi salvati, con la data
+  await page.evaluate(() => { const c = JSON.parse(localStorage.getItem('pp_cards')); for (const k in c) c[k].t -= 2 * 864e5; localStorage.setItem('pp_cards', JSON.stringify(c)); const set = Storage.prototype.setItem; Storage.prototype.setItem = function (k, v) { if (k !== 'pp_cards') set.call(this, k, v); }; }); // all'uscita l'app non deve riscrivere la cache con le date vere
+  offline = true; await page.reload(); await page.waitForSelector('#view *');
+  await tab('coll'); await page.click('#cseg [data-c="own"]'); await page.waitForSelector('.offl', { timeout: 8000 });
+  const offTxt = await page.textContent('#csum');
+  assert(/Sei senza rete/.test(offTxt) && /prezzi del \d+ \w+/.test(offTxt), 'avviso senza rete: ' + offTxt);
+  assert(/\d/.test(await page.textContent('#csum .big')) && !/0,00/.test(await page.textContent('#csum .big')), 'valore con prezzi salvati');
+  await shot('senza-rete'); offline = false;
+
   await tab('scan'); await page.waitForTimeout(300); await noHScroll('scanner'); await shot('scan');
   await tab('home'); await page.waitForTimeout(300);
 
@@ -156,10 +242,11 @@ async function run(browser, base, png, label, opt) {
     const p0 = await browser.newPage(); // immagine carta finta (PNG) generata dal browser
     const png = Buffer.from((await p0.evaluate(() => { const c = document.createElement('canvas'); c.width = 600; c.height = 838; const x = c.getContext('2d'); const g = x.createLinearGradient(0, 0, 600, 838); g.addColorStop(0, '#f6d365'); g.addColorStop(1, '#fda085'); x.fillStyle = g; x.fillRect(0, 0, 600, 838); for (let i = 0; i < 400; i++) { x.fillStyle = `hsl(${i * 37 % 360} 70% 50% / .5)`; x.fillRect((i * 97) % 600, (i * 53) % 838, 18, 18); } return c.toDataURL('image/png').split(',')[1]; })), 'base64');
     await p0.close();
-    await run(browser, base, png, '390', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+    const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1';
+    await run(browser, base, png, '390', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: IPHONE });
     await run(browser, base, png, '1440', { viewport: { width: 1440, height: 900 } });
     await run(browser, base, png, '390-riduci', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, reducedMotion: 'reduce' });
     console.log('OK tutti i test di interfaccia');
-  } catch (e) { console.error('FALLITO:', e.message); process.exitCode = 1; }
+  } catch (e) { console.error('FALLITO:', e.message, (e.stack || '').split('\n').find((l) => l.includes('ui.test.js'))); process.exitCode = 1; }
   finally { await browser.close(); srv.close(); }
 })();
