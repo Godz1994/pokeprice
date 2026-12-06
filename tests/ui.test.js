@@ -7,7 +7,7 @@ const path = require('path');
 const assert = require('assert');
 const { chromium } = require('playwright');
 
-const ROOT = path.join(__dirname, '..', 'app');
+const ROOT = path.join(__dirname, '..');
 const OUT = path.join(__dirname, 'out');
 const SHOTS = process.argv.includes('--shots');
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webmanifest': 'application/manifest+json', '.svg': 'image/svg+xml' };
