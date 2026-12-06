@@ -212,14 +212,20 @@
   function isPlaceholderImg(url, w, h) {
     url = String(url || '');
     if (url.includes('images.pokemontcg.io') && w === 640 && h === 892) return true;
+    // v29: Scrydex per le carte che non ha risponde col retro della carta (medium 367x511, large 640x892)
+    if (/images\.scrydex\.com\/pokemon\/.+\/(medium|large)$/.test(url) && ((w === 367 && h === 511) || (w === 640 && h === 892))) return true;
     return false;
   }
 
-  // Promo che esistono (Limitless) ma mancano in TCGdex
+  // Promo che esistono (Limitless) ma mancano in TCGdex. Ricontrollate il 06/12/2026 con tools/verifica-carte.js:
+  // le promo mep 111-117 ora sono in TCGdex e sono state tolte (contarle due volte rendeva il set incompletabile).
   const EXTRA_CARDS = {
-    mep: [['111', 'Masquerain'], ['112', 'Magmortar'], ['113', 'Enamorus'], ['114', 'Kommo-o'], ['115', 'Spritzee'], ['116', 'Seel'], ['117', 'Kyogre']],
     smp: [['SM30a', 'Tapu Koko'], ['SM103a', 'Lunala-GX'], ['SM104a', 'Solgaleo-GX']],
   };
+  // v29: ultima riserva per le immagini, Scrydex (stessi codici set di pokemontcg.io). Verificata il 06/12/2026
+  // sulle 478 carte TCGdex senza immagine (McDonald's, kit allenatore, Pocket, promo).
+  const SCRYDEX_SET = { 'ex5.5': 'pop1', exu: 'ex10' };
+  const scrydexSet = (sid) => SCRYDEX_SET[sid] || PTCG_SET[sid] || LOGO_SCRYDEX[sid] || LOGO_PTCG[sid] || String(sid).toLowerCase();
   function extraCards(setId) {
     return (EXTRA_CARDS[setId] || []).map(([localId, name]) => ({ id: `${setId}-${localId}`, localId, name, image: null, extra: true }));
   }
@@ -313,6 +319,11 @@
       const sets = !norm.includes('.5') ? [norm] : /^sv\d/.test(norm) ? pt : pt.reverse();
       const nums = [num.replace(/^0+(?=\d)/, ''), num, num.replace(/^([A-Za-z]+)0+(?=\d)/, '$1')].filter((v, i, a) => a.indexOf(v) === i);
       for (const st of sets) for (const n of nums) add(`https://images.pokemontcg.io/${encodeURIComponent(st)}/${encodeURIComponent(n)}${hi ? '_hires' : ''}.png`);
+      // Scrydex: prima il numero senza zeri (mep-93 c'è, mep-093 no), poi com'è. Alcune carte vere in "medium"
+      // misurano come il retro generico (367x511) e vengono scartate: per le miniature si riprova in "large".
+      const sx = scrydexSet(sid);
+      const sxNums = [num.replace(/^0+(?=\d)/, ''), num].filter((v, i, a) => a.indexOf(v) === i);
+      for (const size of hi ? ['large'] : ['medium', 'large']) for (const n of sxNums) add(`https://images.scrydex.com/pokemon/${encodeURIComponent(sx)}-${encodeURIComponent(n)}/${size}`);
     }
     return out;
   }
@@ -888,7 +899,7 @@
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,
     LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
-    LOGO_PTCG, LOGO_SCRYDEX, LOGO_EXTRA, logoCandidates, isPlaceholderImg,
+    LOGO_PTCG, LOGO_SCRYDEX, LOGO_EXTRA, logoCandidates, isPlaceholderImg, SCRYDEX_SET, scrydexSet,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;
