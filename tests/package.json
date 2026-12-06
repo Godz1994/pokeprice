@@ -3,7 +3,7 @@
   "private": true,
   "description": "PokéPrice: prezzi, collezione e scanner di carte Pokémon (web app statica).",
   "scripts": {
-    "test": "node tests/lib.test.js ../lib.js && node tests/ui.test.js",
-    "test:shots": "node tests/ui.test.js --shots"
+    "test": "node lib.test.js && node ui.test.js",
+    "test:shots": "node ui.test.js --shots"
   }
 }

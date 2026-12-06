@@ -1,4 +1,4 @@
-# R3: a ogni push e pull request lancia `npm test` (test di lib.js + test dell'interfaccia con dati simulati).
+# R3: a ogni push e pull request lancia i test (test di lib.js + test dell'interfaccia con dati simulati).
 name: test
 on:
   push:
@@ -7,6 +7,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tests
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
