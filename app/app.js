@@ -28,6 +28,7 @@
   function persist(k, v) {
     if (!store.set(k, v)) {
       try { localStorage.removeItem('pp_cards'); } catch {} // la cache dei prezzi si può riscaricare: libera spazio e riprova
+      Object.keys(cards).filter((i) => !coll[i] && !wish[i]).forEach((i) => delete cards[i]); // v30: anche in memoria, o il prossimo salvataggio della cache la riempie di nuovo
       if (!store.set(k, v)) { if (!saveBroken) { saveBroken = true; drawSaveBar(); setTimeout(() => toast('Non riesco a salvare: scarica subito un backup'), 0); } return false; }
     }
     if (saveBroken) { saveBroken = false; drawSaveBar(); }
@@ -75,7 +76,7 @@
   function backupDone(msg) { store.set('pp_bkp', Date.now()); store.set('pp_bsnooze', 0); toast(msg); drawNudges(); if (tab === 'coll' && ctab === 'backup') collBackup(); }
   const IOS = isIOS(navigator.userAgent, navigator.platform, navigator.maxTouchPoints);
   const standalone = () => navigator.standalone === true || !!(window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-  const nudgeNow = () => safetyNudge({ n: Object.keys(coll).length, last: store.get('pp_bkp', null), snooze: store.get('pp_bsnooze', 0), now: Date.now(), ios: IOS, standalone: standalone() });
+  const nudgeNow = () => safetyNudge({ n: Object.keys(coll).length, last: store.get('pp_bkp', null), snooze: store.get('pp_bsnooze', 0), snoozeInstall: store.get('pp_isnooze', 0), now: Date.now(), ios: IOS, standalone: standalone() });
   function nudgeHTML() {
     const k = nudgeNow(); if (!k) return '';
     const n = Object.keys(coll).length;
@@ -93,7 +94,7 @@
         const b = e.target.closest('[data-nb]'); if (!b) return;
         if (b.dataset.nb === 'save') saveBackupFile();
         else if (b.dataset.nb === 'how') { ctab = 'backup'; store.set('pp_ctab', ctab); setTab('coll'); }
-        else { store.set('pp_bsnooze', Date.now() + NUDGE_SNOOZE_DAYS * 864e5); drawNudges(); }
+        else { const k = nudgeNow(); store.set(k && k.kind === 'install' ? 'pp_isnooze' : 'pp_bsnooze', Date.now() + NUDGE_SNOOZE_DAYS * 864e5); drawNudges(); }
       };
     });
   }
@@ -452,7 +453,7 @@
     res.innerHTML = skeleton('grid', 8, 'Cerco…');
     try {
       let list;
-      if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '' });
+      if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60 });
       else {
         list = await jget('/cards?name=' + encodeURIComponent(plan.name));
         if (plan.num) list = list.filter((c) => sameNum(c.localId, plan.num));
@@ -460,7 +461,9 @@
       }
       if (my !== nav) return;
       if (!list.length) {
-        res.innerHTML = plan.mode === 'num' && plan.info.kind === 'num'
+        res.innerHTML = plan.mode === 'num' && plan.info.kind === 'num' && plan.info.prefix && !plan.name
+          ? `<div class="empty">Per i numeri con una sigla (${esc(plan.info.prefix)}${esc(plan.info.num)}) il totale non basta a trovare il set.<br>Aggiungi il nome della carta prima del numero.</div>`
+          : plan.mode === 'num' && plan.info.kind === 'num'
           ? `<div class="empty">Nessuna carta numero ${esc(plan.info.num)} in un set da ${esc(plan.info.total)} carte.<br>Controlla il totale stampato in basso sulla carta, o aggiungi il nome.</div>`
           : '<div class="empty">Nessuna carta trovata. Prova il nome in inglese o cambia lingua in alto.</div>';
         return;
@@ -693,7 +696,7 @@
       const mv = movers(coll, cards);
       const age = pricesAge(ids, cards), old = age.oldest !== null && Date.now() - age.oldest > TTL;
       const when = age.oldest === null ? '' : shortDay(age.oldest) === shortDay(age.newest) ? shortDay(age.oldest) : `${shortDay(age.oldest)}–${shortDay(age.newest)}`;
-      const off = offline && when ? `<div class="offl">${ico('bell')}<span><b>Sei senza rete.</b> Valori calcolati con gli ultimi prezzi salvati (del ${esc(when)}).</span></div>` : '';
+      const off = offline && when ? `<div class="offl">${ico('bell')}<span><b>${navigator.onLine === false ? 'Sei senza rete.' : 'Non riesco a scaricare i prezzi.'}</b> Valori calcolati con gli ultimi prezzi salvati (del ${esc(when)}).</span></div>` : '';
       const summary = `${off}<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)${when && !loading ? ` · <span class="pday${old ? ' old' : ''}">prezzi del ${esc(when)}</span>` : ''}</div><div class="big">${loading && stale.length && !t.total ? '<i class="skb bigsk"></i>' : fmtEUR(t.total)}</div>
         <div class="small muted">${t.copies} carte · ${ids.length} diverse${t.missing && !(loading && stale.length) ? ` · ${t.missing} senza prezzo` : ''}${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div>
         ${days.length > 1 ? `<div style="margin-top:8px">${spark(days.map((k) => hist[k]), 300, 46)}<div class="small muted">Dal ${esc(days[0])}: <span class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</span></div></div>` : '<div class="small muted" style="margin-top:6px">Lo storico del valore si costruisce giorno dopo giorno, aprendo l’app.</div>'}
@@ -888,9 +891,20 @@
   const chg = (p) => `<span class="${p === null ? '' : p >= 0 ? 'up' : 'down'}">${fmtPct(p)}</span>`;
   const VAR_LABEL = { normal: 'Normale', reverse: 'Reverse', holo: 'Holo', firstEdition: '1ª edizione', wPromo: 'W Promo' };
 
-  function openSheet(html) { resetDrag(); $('#pane').innerHTML = html; $('#sheet').classList.add('open'); $('#pane').scrollTop = 0; }
+  // v30 (L5): la scheda è un dialogo: prende il fuoco quando si apre, Esc la chiude, il fuoco torna dov'era.
+  let sheetBack = null;
+  function openSheet(html) {
+    resetDrag();
+    const was = $('#sheet').classList.contains('open');
+    if (!was) sheetBack = document.activeElement;
+    $('#pane').innerHTML = html; $('#sheet').classList.add('open'); $('#pane').scrollTop = 0;
+    if (!was) { try { $('#pane').focus({ preventScroll: true }); } catch {} }
+  }
   function closeSheet() {
+    if (!$('#sheet').classList.contains('open')) return;
     $('#sheet').classList.remove('open');
+    const back = sheetBack; sheetBack = null;
+    setTimeout(() => { if (back && back !== document.body && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch {} } }, 0);
     if (tab === 'coll') viewColl();
     else if (tab === 'home') drawWishAlert();
     else if (tab === 'sets' && S && $('#sg')) { updStats(); drawGrid(); }
@@ -900,6 +914,7 @@
     });
   }
   $('#sheet .bg').onclick = closeSheet;
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !liveCtl && $('#sheet').classList.contains('open')) closeSheet(); });
 
   // v15: su telefono la scheda si chiude trascinandola in giù (solo se è già in cima).
   const pane = $('#pane'), sbg = $('#sheet .bg');
@@ -1260,11 +1275,12 @@
   }
 
   // Dalla lettura (numero/totale/nome) alle carte candidate
-  async function lookupCard({ info, name, text }) {
+  async function lookupCard({ info, name, text, max = 8 }) {
     let cands = [];
     if (info && info.kind === 'num' && !info.prefix) {
       const sets = await getSets();
-      for (const st of sets.filter((x) => x.cardCount && x.cardCount.official === +info.total)) {
+      // v30: dal set più recente (TCGdex li dà dal più vecchio), così il taglio a `max` non butta i più nuovi
+      for (const st of sets.filter((x) => x.cardCount && x.cardCount.official === +info.total).reverse()) {
         const full = await getSet(st.id);
         const hit = (full.cards || []).find((c) => sameNum(c.localId, info.num));
         if (hit) cands.push({ ...hit, setName: full.name, setId: st.id });
@@ -1285,7 +1301,7 @@
     }
     const ref = text || name || '';
     if (ref && cands.length > 1) cands.sort((a, b) => nameScore(ref, b.name) - nameScore(ref, a.name));
-    return cands.slice(0, 8);
+    return cands.slice(0, max);
   }
 
   function viewScan() {

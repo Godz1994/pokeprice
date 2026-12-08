@@ -14,10 +14,12 @@ const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/cs
 
 /* ---------- dati finti TCGdex ---------- */
 const SETS = [
+  { id: 'old77', name: 'Set Vecchio', serie: 'base', official: 77, total: 77 }, // v30: due set con lo stesso totale (TCGdex li dà dal più vecchio)
   { id: 'swsh7', name: 'Evolving Skies', serie: 'swsh', official: 203, total: 237 },
   { id: 'sv08', name: 'Surging Sparks', serie: 'sv', official: 191, total: 252 },
   { id: 'swsh8', name: 'Fusion Strike', serie: 'swsh', official: 264, total: 284 },
   { id: '30th', name: '30th Celebration', serie: 'me', official: 160, total: 160 },
+  { id: 'new77', name: 'Set Nuovo', serie: 'sv', official: 77, total: 77 },
 ];
 const NAMES = { 'swsh7-218': 'Rayquaza VMAX', 'sv08-238': 'Pikachu ex', 'swsh8-271': 'Gengar VMAX', '30th-157': 'Mewtwo ex', 'sv08-025': 'Pikachu', 'swsh7-001': 'Pinsir' };
 const PRICE = { 'swsh7-218': 400, 'sv08-238': 250, 'swsh8-271': 180, '30th-157': 60, 'sv08-025': 0.4, 'swsh7-001': 0.1 };
@@ -124,6 +126,11 @@ async function run(browser, base, png, label, opt) {
   assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-025'], 'ricerca 025/191');
   await page.fill('#q', '025/999'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .empty');
   assert(/Nessuna carta numero 025 in un set da 999/.test(await page.textContent('#res')), 'totale sbagliato');
+  // v30: più set con lo stesso totale -> prima il più recente; sigla senza nome -> spiegazione
+  await page.fill('#q', '005/77'); await page.press('#q', 'Enter'); await page.waitForFunction(() => document.querySelectorAll('#res .card').length === 2);
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['new77-005', 'old77-005'], 'stesso totale: prima il set più recente');
+  await page.fill('#q', 'TG12/TG30'); await page.press('#q', 'Enter'); await page.waitForFunction(() => /sigla/.test(document.querySelector('#res').textContent));
+  assert(/Aggiungi il nome/.test(await page.textContent('#res')), 'sigla senza nome');
   await page.fill('#q', '025'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .empty');
   assert(/Scrivi anche il totale/.test(await page.textContent('#res')), 'solo numero');
   await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
@@ -152,7 +159,10 @@ async function run(browser, base, png, label, opt) {
   assert.strictEqual(await page.$eval('#cx', (b) => b.getAttribute('aria-label')), 'Chiudi', 'chiudi con etichetta');
   const small = await page.$$eval('#pane button, nav button', (bs) => bs.filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'); const h = Math.max(r.height, parseFloat(a.height) || 0), w = Math.max(r.width, parseFloat(a.width) || 0); return h < 43.5 || (w < 43.5 && !b.closest('.conds')) ? (b.id || b.className || b.textContent.trim().slice(0, 20)) + ' ' + Math.round(w) + 'x' + Math.round(h) : null; }).filter(Boolean));
   assert.deepStrictEqual(small, [], 'tocchi sotto 44px nella scheda');
-  await page.click('#cx'); await page.waitForTimeout(300);
+  // v30 (L5): la scheda è un dialogo, prende il fuoco e si chiude con Esc
+  assert.deepStrictEqual(await page.$eval('#pane', (p) => [p.getAttribute('role'), p.getAttribute('aria-modal'), document.activeElement === p || p.contains(document.activeElement)]), ['dialog', 'true', true], 'scheda come dialogo con il fuoco');
+  await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#sheet').classList.contains('open'));
+  await page.waitForTimeout(300);
   assert.strictEqual(await page.$eval('nav [data-tab="coll"]', (b) => b.getAttribute('aria-current')), 'page', 'scheda attiva annunciata');
   await shot('coll');
   await page.fill('#cq', 'gengar'); await page.waitForTimeout(100);
@@ -222,7 +232,7 @@ async function run(browser, base, png, label, opt) {
   offline = true; await page.reload(); await page.waitForSelector('#view *');
   await tab('coll'); await page.click('#cseg [data-c="own"]'); await page.waitForSelector('.offl', { timeout: 8000 });
   const offTxt = await page.textContent('#csum');
-  assert(/Sei senza rete/.test(offTxt) && /prezzi del \d+ \w+/.test(offTxt), 'avviso senza rete: ' + offTxt);
+  assert(/Non riesco a scaricare i prezzi/.test(offTxt) && /prezzi del \d+ \w+/.test(offTxt), 'avviso senza rete: ' + offTxt);
   assert(/\d/.test(await page.textContent('#csum .big')) && !/0,00/.test(await page.textContent('#csum .big')), 'valore con prezzi salvati');
   await shot('senza-rete'); offline = false;
 

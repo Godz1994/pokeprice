@@ -175,6 +175,12 @@ t('safetyNudge', ()=>{ const b={n:5,now:NOW,ios:false,standalone:false};
   assert.deepStrictEqual(PP.safetyNudge({...b,last:NOW-D,ios:true}),{kind:'install'});
   assert.strictEqual(PP.safetyNudge({...b,last:NOW-D,ios:true,standalone:true}),null);
   assert.deepStrictEqual(PP.safetyNudge({...b,n:1,ios:true}),{kind:'install'}); assert.strictEqual(PP.safetyNudge(null),null); });
+t('safetyNudge: rinvii separati per backup e invito Home (v30)', ()=>{ const b={n:5,now:NOW,ios:true,standalone:false};
+  assert.strictEqual(PP.safetyNudge({...b,last:NOW-D,snoozeInstall:NOW+D}),null); // invito rinviato
+  assert.deepStrictEqual(PP.safetyNudge({...b,last:NOW-D,snoozeInstall:NOW-1}),{kind:'install'}); // rinvio scaduto
+  assert.deepStrictEqual(PP.safetyNudge({...b,last:NOW-14*D,snoozeInstall:NOW+D}),{kind:'backup',days:14}); // il rinvio dell'invito non zittisce il backup
+  assert.deepStrictEqual(PP.safetyNudge({...b,last:NOW-D,snooze:NOW+D}),{kind:'install'}); // il rinvio del backup non zittisce l'invito
+  assert.strictEqual(PP.safetyNudge({...b,last:NOW-14*D,snooze:NOW+D}),null); }); // backup dovuto ma rinviato: niente, nemmeno l'invito
 t('pricesAge/shortDay', ()=>{ const c={a:{t:NOW-2*D,cm:{trend:1}},b:{t:NOW,cm:{trend:1}},x:{t:NOW-9*D,cm:null}}; assert.deepStrictEqual(PP.pricesAge(['a','b','x','zz'],c),{oldest:NOW-2*D,newest:NOW}); assert.deepStrictEqual(PP.pricesAge([],c),{oldest:null,newest:null}); assert.strictEqual(PP.shortDay(new Date(2026,11,3,10).getTime()),'3 dic'); assert.strictEqual(PP.shortDay(NaN),''); });
 // v26 Cerca per numero
 t('searchPlan', ()=>{ let r=PP.searchPlan('025/165'); assert.strictEqual(r.mode,'num'); assert.strictEqual(r.info.num,'025'); assert.strictEqual(r.info.total,'165'); assert.strictEqual(r.name,null);

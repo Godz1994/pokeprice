@@ -807,11 +807,12 @@
   // Quale promemoria mostrare: backup (mai fatto con almeno 3 carte, o più vecchio di 14 giorni),
   // altrimenti su iPhone nel browser l'invito ad aggiungere l'app alla Home. "Più tardi" lo zittisce per 7 giorni.
   function safetyNudge(o) {
-    const { n, last, snooze, now, ios, standalone } = o || {};
-    if (!(n > 0) || (Number(snooze) > now)) return null;
+    // v30: rinvii separati. "Più tardi" sull'invito Home (snoozeInstall) non zittisce il promemoria backup.
+    const { n, last, snooze, snoozeInstall, now, ios, standalone } = o || {};
+    if (!(n > 0)) return null;
     const d = daysSince(last, now);
-    if (d === null ? n >= NUDGE_MIN_NEVER : d >= BACKUP_DAYS) return { kind: 'backup', days: d };
-    if (ios && !standalone) return { kind: 'install' };
+    if (d === null ? n >= NUDGE_MIN_NEVER : d >= BACKUP_DAYS) return Number(snooze) > now ? null : { kind: 'backup', days: d };
+    if (ios && !standalone) return Number(snoozeInstall) > now ? null : { kind: 'install' };
     return null;
   }
   // Data dei prezzi salvati per le carte indicate: il più vecchio e il più recente (ms), null se nessuno.
