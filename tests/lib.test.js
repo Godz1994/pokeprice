@@ -205,4 +205,4 @@ t('collStats', ()=>{ const coll={a:{qty:2,setName:'S1'},b:{qty:1},c:{qty:1,setNa
   assert.deepStrictEqual(r.rarities.map(x=>x.name),['Rare','Common','Rarità non indicata']);
   assert.deepStrictEqual(r.top.map(x=>[x.id,x.each]),[['b',6],['a',5]]); assert.strictEqual(r.total,16);
   assert.deepStrictEqual(PP.collStats({},{},null),{sets:[],rarities:[],top:[],total:0}); });
-console.log('OK', n, 'test passati (v27)');
+console.log('OK', n, 'test passati (v30)');

@@ -163,6 +163,10 @@ async function run(browser, base, png, label, opt) {
   assert.deepStrictEqual(await page.$eval('#pane', (p) => [p.getAttribute('role'), p.getAttribute('aria-modal'), document.activeElement === p || p.contains(document.activeElement)]), ['dialog', 'true', true], 'scheda come dialogo con il fuoco');
   await page.keyboard.press('Escape'); await page.waitForFunction(() => !document.querySelector('#sheet').classList.contains('open'));
   await page.waitForTimeout(300);
+  // v30: Esc mentre la scheda carica i prezzi -> resta chiusa quando i dati arrivano (prima si riapriva da sola)
+  await page.evaluate(() => { document.querySelector('#crows .row[data-id="swsh8-271"]').click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
+  await page.waitForTimeout(400);
+  assert.strictEqual(await page.$eval('#sheet', (s) => s.classList.contains('open')), false, 'scheda chiusa durante il caricamento resta chiusa');
   assert.strictEqual(await page.$eval('nav [data-tab="coll"]', (b) => b.getAttribute('aria-current')), 'page', 'scheda attiva annunciata');
   await shot('coll');
   await page.fill('#cq', 'gengar'); await page.waitForTimeout(100);

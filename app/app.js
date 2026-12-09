@@ -1003,10 +1003,15 @@
     toast('Immagine scaricata');
   }
 
+  // v30: se la scheda viene chiusa (Esc, sfondo) o si apre un'altra carta mentre i prezzi arrivano, non riaprirla.
+  let cardSeq = 0;
+  const cardGone = (my) => my !== cardSeq || !$('#sheet').classList.contains('open');
   async function openCard(id, force) {
+    const my = ++cardSeq;
     openSheet(skeleton('sheet', 1, 'Carico prezzi…'));
     try {
       const c = await getCard(id, force);
+      if (cardGone(my)) return;
       const cm = pickCM(c.cm), tp = pickTCP(c.tp), vars = cmVariants(c.cm);
       const q = coll[id] ? coll[id].qty : 0;
       const d7 = cm ? pct(cm.avg1 || cm.price, cm.avg7) : null;
@@ -1137,7 +1142,7 @@
         saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Desideri';
         $('#wtrow').hidden = !wish[id]; $('#wti').value = ''; syncWT(); drawWishAlert(); syncPH();
       };
-    } catch (e) { openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
+    } catch (e) { if (cardGone(my)) return; openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
   }
 
 
