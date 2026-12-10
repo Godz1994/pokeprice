@@ -1312,7 +1312,7 @@
   function viewScan() {
     view.innerHTML = `<div class="summary"><b>Scansiona una carta</b>
       <p class="small muted">Inquadra la carta intera, ben illuminata e dritta, con il numero in basso (es. 025/165) ben visibile.</p>
-      ${canLive() ? '<button class="btn wide" id="live">🎯 Inquadra dal vivo</button>' : ''}
+      ${canLive() ? '<button class="btn wide" id="live">🎯 Inquadra dal vivo</button>' : `<p class="small muted nolive" role="note">${window.isSecureContext ? 'Questo browser non dà accesso alla fotocamera dal vivo.' : 'La fotocamera dal vivo funziona solo aprendo l’app dal suo indirizzo https (non da un indirizzo http o da un file).'} Usa “Scatta foto”: si apre la fotocamera del telefono.</p>`}
       <div class="tools"><label class="btn${canLive() ? ' sec' : ''}">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" hidden></label>
         <label class="btn sec">Scegli immagine<input type="file" accept="image/*" id="pick" hidden></label></div>
       <div class="scanbar" id="scanBar" hidden><i></i></div><div id="scanStatus" class="muted small" aria-live="polite"></div><div id="scanPrev"></div></div>

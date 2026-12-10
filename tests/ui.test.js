@@ -78,6 +78,7 @@ async function run(browser, base, png, label, opt) {
   const ctx = await browser.newContext({ ...opt, serviceWorkers: 'block' });
   const ios = /iPhone/.test(opt.userAgent || ''), mobile = !!opt.hasTouch;
   let offline = false; // v25: simula TCGdex irraggiungibile
+  const insecure = base.replace('127.0.0.1', 'pp.invalid'); // v31: come un indirizzo http di rete (contesto non sicuro)
   const page = await ctx.newPage();
   const errors = [];
   page.on('pageerror', (e) => errors.push('pageerror: ' + e.message));
@@ -85,6 +86,7 @@ async function run(browser, base, png, label, opt) {
   await ctx.route('**/*', (route) => {
     const u = route.request().url();
     if (u.startsWith(base)) return route.continue();
+    if (u.startsWith(insecure)) return route.continue({ url: base + u.slice(insecure.length) }); // v31: stesso sito da un indirizzo http non sicuro
     if (offline && u.startsWith('https://api.tcgdex.net/')) return route.abort('internetdisconnected');
     if (u.startsWith('https://api.tcgdex.net/')) { const j = api(u); return j ? route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(j) }) : route.fulfill({ status: 404, body: '' }); }
     if (u.startsWith('https://assets.tcgdex.net/')) return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: png });
@@ -241,6 +243,12 @@ async function run(browser, base, png, label, opt) {
   await shot('senza-rete'); offline = false;
 
   await tab('scan'); await page.waitForTimeout(300); await noHScroll('scanner'); await shot('scan');
+  // v31: con https/localhost c'è "Inquadra dal vivo"; da un indirizzo http non sicuro lo scanner spiega perché manca
+  assert(await page.locator('#live').count() === 1 && await page.locator('.nolive').count() === 0, 'fotocamera dal vivo in contesto sicuro');
+  const p2 = await ctx.newPage(); await p2.goto(insecure + '/index.html'); await p2.waitForSelector('#view *');
+  await p2.click('nav [data-tab="scan"]'); await p2.waitForSelector('.nolive');
+  assert(/indirizzo https/.test(await p2.textContent('.nolive')) && await p2.locator('#live').count() === 0 && await p2.locator('#shot').count() === 1, 'spiegazione senza https');
+  await p2.close();
   await tab('home'); await page.waitForTimeout(300);
 
   assert.deepStrictEqual(errors, [], `${label}: errori in console`);
