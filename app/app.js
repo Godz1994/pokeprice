@@ -2,8 +2,8 @@
 (function () {
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
-    fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
+    fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -462,7 +462,7 @@
       if (my !== nav) return;
       if (!list.length) {
         res.innerHTML = plan.mode === 'num' && plan.info.kind === 'num' && plan.info.prefix && !plan.name
-          ? `<div class="empty">Per i numeri con una sigla (${esc(plan.info.prefix)}${esc(plan.info.num)}) il totale non basta a trovare il set.<br>Aggiungi il nome della carta prima del numero.</div>`
+          ? `<div class="empty">Nessuna carta ${esc(plan.info.prefix)}${esc(plan.info.num)} in un set da ${esc(plan.info.total)} carte.<br>Controlla la sigla e il totale stampati in basso sulla carta.</div>`
           : plan.mode === 'num' && plan.info.kind === 'num'
           ? `<div class="empty">Nessuna carta numero ${esc(plan.info.num)} in un set da ${esc(plan.info.total)} carte.<br>Controlla il totale stampato in basso sulla carta, o aggiungi il nome.</div>`
           : '<div class="empty">Nessuna carta trovata. Prova il nome in inglese o cambia lingua in alto.</div>';
@@ -1282,24 +1282,28 @@
   // Dalla lettura (numero/totale/nome) alle carte candidate
   async function lookupCard({ info, name, text, max = 8 }) {
     let cands = [];
-    if (info && info.kind === 'num' && !info.prefix) {
-      const sets = await getSets();
+    // v32: anche i numeri con sigla (TG/GG) si risolvono dal totale, non solo i numeri semplici.
+    const byTotal = info && info.kind === 'num' && (!info.prefix || !PROMO_SET[info.prefix]);
+    if (byTotal) {
+      const sets = await getSets().catch(() => []);
       // v30: dal set più recente (TCGdex li dà dal più vecchio), così il taglio a `max` non butta i più nuovi
       for (const st of sets.filter((x) => x.cardCount && x.cardCount.official === +info.total).reverse()) {
-        const full = await getSet(st.id);
-        const hit = (full.cards || []).find((c) => sameNum(c.localId, info.num));
-        if (hit) cands.push({ ...hit, setName: full.name, setId: st.id });
+        const full = await getSet(st.id).catch(() => null); if (!full) continue;
+        for (const c of full.cards || []) {
+          if (matchCardNum(c, info.num, info.prefix) && (!name || fold(c.name).includes(fold(name)))) cands.push({ ...c, setName: full.name, setId: st.id });
+        }
       }
     } else if (info && info.kind === 'promo' && PROMO_SET[info.prefix]) {
       const sid = PROMO_SET[info.prefix];
       const full = await getSet(sid).catch(() => null);
-      const hit = full && (full.cards || []).find((c) => numPart(c.localId) === numPart(info.num));
-      if (hit) cands.push({ ...hit, setName: full.name, setId: sid });
+      for (const c of (full && full.cards) || []) {
+        if (matchCardNum(c, info.num, info.prefix) && (!name || fold(c.name).includes(fold(name)))) cands.push({ ...c, setName: full.name, setId: sid });
+      }
     }
     if (!cands.length && name) { // piano B: nome (e numero, se noto)
       let list = await jget('/cards?name=' + encodeURIComponent(name));
       if (info && info.num) {
-        const f = list.filter((c) => numPart(c.localId) === numPart(info.num) || sameNum(c.localId, (info.prefix || '') + info.num));
+        const f = list.filter((c) => matchCardNum(c, info.num, info.prefix));
         if (f.length) list = f;
       }
       cands = list.slice(-40).reverse();

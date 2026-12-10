@@ -843,6 +843,19 @@
     return { mode: 'name', name, num };
   }
   const setIdOf = (id) => { const s = String(id || ''), k = s.lastIndexOf('-'); return k > 0 ? s.slice(0, k) : ''; };
+  // v32: confronto del numero stampato, usato da Cerca e dallo scanner.
+  // TG/GG: la sigla è parte del numero stampato. Le sigle promo (SWSH/SVP/...) possono avere localId solo numerico.
+  function matchCardNum(c, num, prefix) {
+    if (!num) return true;
+    const target = numPart(num); if (!target) return false;
+    const pn = String(printedNum(c) || ''), lid = String((c && c.localId) || '');
+    if (prefix && !PROMO_SET[prefix]) {
+      const p = String(prefix).toUpperCase();
+      const ok = (v) => String(v).toUpperCase().startsWith(p) && numPart(v) === target;
+      return ok(pn) || ok(lid);
+    }
+    return numPart(pn) === target || numPart(lid) === target;
+  }
   const SEARCH_SORTS = [
     { id: 'new', label: 'Più recenti' }, { id: 'price-desc', label: 'Prezzo: dal più alto' },
     { id: 'price-asc', label: 'Prezzo: dal più basso' }, { id: 'name', label: 'Nome' },
@@ -887,7 +900,7 @@
 
   const api = {
     BACKUP_DAYS, NUDGE_SNOOZE_DAYS, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay,
-    searchPlan, setIdOf, SEARCH_SORTS, searchRows, collStats,
+    searchPlan, setIdOf, matchCardNum, SEARCH_SORTS, searchRows, collStats,
     buyOf, entryGain, collGain, fold, COLL_SORTS, collRows, collSets, fitText,
     liveFrame, CARD_RATIO, skewAngle, deskewDeg,
     scanLogGroups, scanLogRemove, scanUndoEntry,

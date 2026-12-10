@@ -20,8 +20,9 @@ const SETS = [
   { id: 'swsh8', name: 'Fusion Strike', serie: 'swsh', official: 264, total: 284 },
   { id: '30th', name: '30th Celebration', serie: 'me', official: 160, total: 160 },
   { id: 'new77', name: 'Set Nuovo', serie: 'sv', official: 77, total: 77 },
+  { id: 'tgset', name: 'TG Set', serie: 'sv', official: 30, total: 30 }, // v32: carta con sigla TG
 ];
-const NAMES = { 'swsh7-218': 'Rayquaza VMAX', 'sv08-238': 'Pikachu ex', 'swsh8-271': 'Gengar VMAX', '30th-157': 'Mewtwo ex', 'sv08-025': 'Pikachu', 'swsh7-001': 'Pinsir' };
+const NAMES = { 'swsh7-218': 'Rayquaza VMAX', 'sv08-238': 'Pikachu ex', 'swsh8-271': 'Gengar VMAX', '30th-157': 'Mewtwo ex', 'sv08-025': 'Pikachu', 'swsh7-001': 'Pinsir', 'tgset-TG12': 'Carta TG' };
 const PRICE = { 'swsh7-218': 400, 'sv08-238': 250, 'swsh8-271': 180, '30th-157': 60, 'sv08-025': 0.4, 'swsh7-001': 0.1 };
 const setOf = (id) => SETS.find((s) => id.startsWith(s.id + '-'));
 const brief = (id) => { const s = setOf(id); const lid = id.slice(s.id.length + 1); return { id, localId: lid, name: NAMES[id] || `Carta ${lid}`, image: `https://assets.tcgdex.net/en/${s.serie}/${s.id}/${lid}` }; };
@@ -128,11 +129,14 @@ async function run(browser, base, png, label, opt) {
   assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-025'], 'ricerca 025/191');
   await page.fill('#q', '025/999'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .empty');
   assert(/Nessuna carta numero 025 in un set da 999/.test(await page.textContent('#res')), 'totale sbagliato');
-  // v30: più set con lo stesso totale -> prima il più recente; sigla senza nome -> spiegazione
+  // v30: più set con lo stesso totale -> prima il più recente
   await page.fill('#q', '005/77'); await page.press('#q', 'Enter'); await page.waitForFunction(() => document.querySelectorAll('#res .card').length === 2);
   assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['new77-005', 'old77-005'], 'stesso totale: prima il set più recente');
-  await page.fill('#q', 'TG12/TG30'); await page.press('#q', 'Enter'); await page.waitForFunction(() => /sigla/.test(document.querySelector('#res').textContent));
-  assert(/Aggiungi il nome/.test(await page.textContent('#res')), 'sigla senza nome');
+  // v32: sigla TG/GG risolta dal totale anche senza nome, e con nome
+  await page.fill('#q', 'TG12/TG30'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['tgset-TG12'], 'TG12/TG30 senza nome');
+  await page.fill('#q', 'Carta TG TG12/TG30'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['tgset-TG12'], 'TG12/TG30 con nome');
   await page.fill('#q', '025'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .empty');
   assert(/Scrivi anche il totale/.test(await page.textContent('#res')), 'solo numero');
   await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');

@@ -205,4 +205,8 @@ t('collStats', ()=>{ const coll={a:{qty:2,setName:'S1'},b:{qty:1},c:{qty:1,setNa
   assert.deepStrictEqual(r.rarities.map(x=>x.name),['Rare','Common','Rarità non indicata']);
   assert.deepStrictEqual(r.top.map(x=>[x.id,x.each]),[['b',6],['a',5]]); assert.strictEqual(r.total,16);
   assert.deepStrictEqual(PP.collStats({},{},null),{sets:[],rarities:[],top:[],total:0}); });
-console.log('OK', n, 'test passati (v30)');
+// v32: confronto del numero stampato condiviso tra Cerca e scanner
+t('matchCardNum: numero semplice e zeri', ()=>{ assert.strictEqual(PP.matchCardNum({id:'sv01-025',localId:'025'},'25',''),true); assert.strictEqual(PP.matchCardNum({id:'sv01-026',localId:'026'},'25',''),false); assert.strictEqual(PP.matchCardNum(null,'',''),true); });
+t('matchCardNum: sigle TG/GG', ()=>{ assert.strictEqual(PP.matchCardNum({id:'swsh7-TG12',localId:'TG12'},'12','TG'),true); assert.strictEqual(PP.matchCardNum({id:'swsh7-012',localId:'012'},'12','TG'),false); assert.strictEqual(PP.matchCardNum({id:'swsh7-GG30',localId:'GG30'},'30','GG'),true); assert.strictEqual(PP.matchCardNum({id:'swsh7-TG12',localId:'TG12'},'13','TG'),false); });
+t('matchCardNum: promo con localId solo numerico', ()=>{ assert.strictEqual(PP.matchCardNum({id:'svp-050',localId:'050'},'050','SVP'),true); assert.strictEqual(PP.matchCardNum({id:'svp-051',localId:'051'},'050','SVP'),false); });
+console.log('OK', n, 'test passati (v32)');
