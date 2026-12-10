@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
   const API = 'https://api.tcgdex.net/v2';
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
@@ -453,7 +453,7 @@
     res.innerHTML = skeleton('grid', 8, 'Cerco…');
     try {
       let list;
-      if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60 });
+      if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60, strictName: true });
       else {
         list = await jget('/cards?name=' + encodeURIComponent(plan.name));
         if (plan.num) list = list.filter((c) => sameNum(c.localId, plan.num));
@@ -822,7 +822,7 @@
     await pool(items.filter((it) => !it.bad), async (it) => {
       try {
         if (it.id) { const c = await getCard(it.id); it.cands = [{ id: c.id, name: c.name, localId: c.localId, setName: c.setName, image: c.image }]; it.sure = true; }
-        else { it.cands = (await lookupCard({ info: it.info, name: it.name, text: it.name })).slice(0, 5); it.sure = it.cands.length === 1 && !!it.info && numPart(it.cands[0].localId) === numPart(it.info.num); }
+        else { it.cands = (await lookupCard({ info: it.info, name: it.name, text: it.name, strictName: true })).slice(0, 5); it.sure = it.cands.length === 1 && !!it.info && numPart(it.cands[0].localId) === numPart(it.info.num); }
       } catch { it.cands = []; it.err = true; }
     }, 4);
     flushCards();
@@ -1280,27 +1280,30 @@
   }
 
   // Dalla lettura (numero/totale/nome) alle carte candidate
-  async function lookupCard({ info, name, text, max = 8 }) {
+  async function lookupCard({ info, name, text, max = 8, strictName = false }) {
     let cands = [];
     // v32: anche i numeri con sigla (TG/GG) si risolvono dal totale, non solo i numeri semplici.
-    const byTotal = info && info.kind === 'num' && (!info.prefix || !PROMO_SET[info.prefix]);
+    const byTotal = info && info.kind === 'num' && info.total && (!info.prefix || !PROMO_SET[info.prefix]);
     if (byTotal) {
       const sets = await getSets().catch(() => []);
       // v30: dal set più recente (TCGdex li dà dal più vecchio), così il taglio a `max` non butta i più nuovi
       for (const st of sets.filter((x) => x.cardCount && x.cardCount.official === +info.total).reverse()) {
         const full = await getSet(st.id).catch(() => null); if (!full) continue;
-        for (const c of full.cards || []) {
-          if (matchCardNum(c, info.num, info.prefix) && (!name || fold(c.name).includes(fold(name)))) cands.push({ ...c, setName: full.name, setId: st.id });
-        }
+        for (const c of full.cards || []) if (matchCardNum(c, info.num, info.prefix)) cands.push({ ...c, setName: full.name, setId: st.id });
       }
     } else if (info && info.kind === 'promo' && PROMO_SET[info.prefix]) {
       const sid = PROMO_SET[info.prefix];
       const full = await getSet(sid).catch(() => null);
-      for (const c of (full && full.cards) || []) {
-        if (matchCardNum(c, info.num, info.prefix) && (!name || fold(c.name).includes(fold(name)))) cands.push({ ...c, setName: full.name, setId: sid });
-      }
+      for (const c of (full && full.cards) || []) if (matchCardNum(c, info.num, info.prefix)) cands.push({ ...c, setName: full.name, setId: sid });
     }
-    if (!cands.length && name) { // piano B: nome (e numero, se noto)
+    // v33: il nome pesa solo se è affidabile. Con strictName (testo scritto dall'utente) un nome
+    // che non corrisponde manda alla ricerca per nome; con il nome letto dall'OCR riordina i candidati.
+    if (cands.length && name) {
+      const ranked = rankCandidates(cands, { name, strictName, ref: text || name });
+      if (ranked.length) cands = ranked;
+      else if (strictName) cands = []; // piano B qui sotto
+    }
+    if (!cands.length && name) { // piano B: nome (e numero, se combacia)
       let list = await jget('/cards?name=' + encodeURIComponent(name));
       if (info && info.num) {
         const f = list.filter((c) => matchCardNum(c, info.num, info.prefix));
@@ -1309,7 +1312,7 @@
       cands = list.slice(-40).reverse();
     }
     const ref = text || name || '';
-    if (ref && cands.length > 1) cands.sort((a, b) => nameScore(ref, b.name) - nameScore(ref, a.name));
+    if (ref && cands.length > 1 && !strictName) cands.sort((a, b) => nameScore(ref, b.name) - nameScore(ref, a.name));
     return cands.slice(0, max);
   }
 
@@ -1350,7 +1353,7 @@
       const num = $('#sn').value.trim(), total = $('#stt').value.trim(), name = $('#snm').value.trim();
       if (!num && !name) return toast('Scrivi almeno il numero o il nome');
       const cl = parseCollector(num && total ? `${num}/${total}` : '');
-      runScan({ info: cl || (num ? { kind: 'num', prefix: '', num: num.replace(/\D/g, '') || num, total: '' } : null), name, text: name });
+      runScan({ info: cl || (num ? { kind: 'num', prefix: '', num: num.replace(/\D/g, '') || num, total: '' } : null), name, text: name, strictName: true });
     };
     renderLog();
   }
@@ -1364,7 +1367,7 @@
     if (snm) snm.value = name;
     if (status) status('', 'search');
     if (status) status(info ? `Letto: ${info.kind === 'promo' ? info.prefix + ' ' + info.num : info.prefix + info.num + '/' + info.totalPrefix + info.total}${name ? ' · nome: ' + name : ''}` : 'Numero non letto: controlla la foto o scrivilo qui sotto.');
-    await runScan({ info, name, text: all });
+    await runScan({ info, name, text: all, strictName: false });
     if (status) status($('#scanStatus') ? $('#scanStatus').textContent : '', 'done');
   }
   async function runScan(q) {
