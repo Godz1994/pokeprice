@@ -520,3 +520,8 @@ body.nolive-scroll{overflow:hidden}
 .x::after,.btn.small::after,.seg button::after,.qty button::after,.vq button::after{content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:max(100%,44px);transform:translate(-50%,-50%)}
 nav button{min-height:52px}
 .conds .cond::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
+/* v33: campo foto steso (trasparente) sopra il pulsante: il tocco arriva direttamente al campo.
+   Con il campo nascosto (hidden) alcuni browser su iPhone (es. Opera) non aprivano la fotocamera. */
+.filebtn{position:relative;overflow:hidden}
+.filebtn .fileover{position:absolute;inset:0;width:100%;height:100%;margin:0;padding:0;opacity:0;cursor:pointer;font-size:16px;z-index:1}
+.filebtn:focus-within{outline:2px solid var(--acc);outline-offset:2px}

@@ -1154,7 +1154,7 @@
   // v21: bottone "Scansiona la prossima" = etichetta con il campo foto dentro (su iPhone apre la fotocamera solo così, al tocco)
   // v22: se l'ultima foto è stata fatta con l'inquadratura dal vivo, "Scansiona la prossima" riapre quella
   const nextBtn = (cls = '') => liveUsed && canLive() ? `<button class="btn ${cls} nxl">🎯 Scansiona la prossima</button>`
-    : `<label class="btn ${cls}">📷 Scansiona la prossima<input type="file" accept="image/*" capture="environment" class="nxt" hidden></label>`;
+    : `<label class="btn filebtn ${cls}">📷 Scansiona la prossima<input type="file" accept="image/*" capture="environment" class="nxt fileover"></label>`;
   const bindNext = (root) => { if (!root) return;
     root.querySelectorAll('input.nxt').forEach((i) => (i.onchange = (e) => scanOnFile && scanOnFile(e, true)));
     root.querySelectorAll('button.nxl').forEach((b) => (b.onclick = () => openLive(true))); };
@@ -1191,9 +1191,12 @@
     addEventListener('resize', place); addEventListener('keydown', onKey); document.addEventListener('visibilitychange', onVis);
     ov.querySelector('.lx').onclick = close; place();
     try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      // v33: alcuni browser su iPhone non rispondono mai alla richiesta: dopo 12 s si chiude e si propone "Scatta foto"
+      const ask = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+      ask.then((s) => { if (done) s.getTracks().forEach((t) => t.stop()); }, () => {}); // risposta arrivata dopo la chiusura: spegni la fotocamera
+      stream = await Promise.race([ask, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), 12000))]);
     } catch (err) {
-      close(); toast(err && err.name === 'NotAllowedError' ? 'Permesso fotocamera negato: usa “Scatta foto”' : 'Fotocamera non disponibile: usa “Scatta foto”');
+      close(); toast(err && err.name === 'NotAllowedError' ? 'Permesso fotocamera negato: usa “Scatta foto”' : err && err.name === 'TimeoutError' ? 'La fotocamera non risponde in questo browser: usa “Scatta foto”' : 'Fotocamera non disponibile: usa “Scatta foto”');
       return;
     }
     if (done) { stream.getTracks().forEach((t) => t.stop()); return; }
@@ -1317,8 +1320,8 @@
     view.innerHTML = `<div class="summary"><b>Scansiona una carta</b>
       <p class="small muted">Inquadra la carta intera, ben illuminata e dritta, con il numero in basso (es. 025/165) ben visibile.</p>
       ${canLive() ? '<button class="btn wide" id="live">🎯 Inquadra dal vivo</button>' : `<p class="small muted nolive" role="note">${window.isSecureContext ? 'Questo browser non dà accesso alla fotocamera dal vivo.' : 'La fotocamera dal vivo funziona solo aprendo l’app dal suo indirizzo https (non da un indirizzo http o da un file).'} Usa “Scatta foto”: si apre la fotocamera del telefono.</p>`}
-      <div class="tools"><label class="btn${canLive() ? ' sec' : ''}">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" hidden></label>
-        <label class="btn sec">Scegli immagine<input type="file" accept="image/*" id="pick" hidden></label></div>
+      <div class="tools"><label class="btn filebtn${canLive() ? ' sec' : ''}">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" class="fileover"></label>
+        <label class="btn sec filebtn">Scegli immagine<input type="file" accept="image/*" id="pick" class="fileover"></label></div>
       <div class="scanbar" id="scanBar" hidden><i></i></div><div id="scanStatus" class="muted small" aria-live="polite"></div><div id="scanPrev"></div></div>
       <div class="summary"><b>Oppure cerca per numero</b>
         <p class="small muted">Se la lettura sbaglia, correggi qui. Numero e totale bastano: il totale identifica il set.</p>
