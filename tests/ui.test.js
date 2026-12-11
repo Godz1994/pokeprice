@@ -257,6 +257,11 @@ async function run(browser, base, png, label, opt) {
   await noHScroll('scanner ricerca');
   // v31: con https/localhost c'è "Inquadra dal vivo"; da un indirizzo http non sicuro lo scanner spiega perché manca
   assert(await page.locator('#live').count() === 1 && await page.locator('.nolive').count() === 0, 'fotocamera dal vivo in contesto sicuro');
+  // v34: il tocco su "Scatta foto" / "Scegli immagine" cade direttamente sul campo foto (con il campo nascosto Opera su iPhone non apriva nulla)
+  const hit = await page.$$eval('label:has(#shot), label:has(#pick)', (ls) => ls.map((l) => { const r = l.getBoundingClientRect(), e = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return e && e.type === 'file' ? e.id : (e ? e.tagName : null); }));
+  assert.deepStrictEqual(hit, ['shot', 'pick'], 'tocco sul campo foto');
+  const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 4000 }), page.click('label:has(#shot)')]);
+  assert(fc && !fc.isMultiple(), 'Scatta foto apre la scelta della foto');
   const p2 = await ctx.newPage(); await p2.goto(insecure + '/index.html'); await p2.waitForSelector('#view *');
   await p2.click('nav [data-tab="scan"]'); await p2.waitForSelector('.nolive');
   assert(/indirizzo https/.test(await p2.textContent('.nolive')) && await p2.locator('#live').count() === 0 && await p2.locator('#shot').count() === 1, 'spiegazione senza https');
