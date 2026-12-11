@@ -856,6 +856,19 @@
     }
     return numPart(pn) === target || numPart(lid) === target;
   }
+  // v33: dopo aver trovato le carte per numero, sceglie quali tenere in base al nome.
+  // strictName = nome scritto dall'utente: se non corrisponde a nessuna carta, si cerca per nome (piano B).
+  // Senza strictName (nome letto dall'OCR) le carte per numero restano, ordinate per somiglianza col testo letto.
+  function rankCandidates(list, opt) {
+    const o = opt || {}, name = String(o.name || ''), cands = (list || []).slice();
+    if (!name) return cands;
+    const match = (c) => fold(c.name).includes(fold(name));
+    const exact = cands.filter(match);
+    if (exact.length) return exact;
+    if (o.strictName) return [];
+    const ref = String(o.ref || name);
+    return cands.sort((a, b) => nameScore(ref, b.name) - nameScore(ref, a.name));
+  }
   const SEARCH_SORTS = [
     { id: 'new', label: 'Più recenti' }, { id: 'price-desc', label: 'Prezzo: dal più alto' },
     { id: 'price-asc', label: 'Prezzo: dal più basso' }, { id: 'name', label: 'Nome' },
@@ -900,7 +913,7 @@
 
   const api = {
     BACKUP_DAYS, NUDGE_SNOOZE_DAYS, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay,
-    searchPlan, setIdOf, matchCardNum, SEARCH_SORTS, searchRows, collStats,
+    searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats,
     buyOf, entryGain, collGain, fold, COLL_SORTS, collRows, collSets, fitText,
     liveFrame, CARD_RATIO, skewAngle, deskewDeg,
     scanLogGroups, scanLogRemove, scanUndoEntry,

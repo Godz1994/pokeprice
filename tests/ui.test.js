@@ -247,6 +247,14 @@ async function run(browser, base, png, label, opt) {
   await shot('senza-rete'); offline = false;
 
   await tab('scan'); await page.waitForTimeout(300); await noHScroll('scanner'); await shot('scan');
+  // v33: ricerca manuale: il nome scritto dall'utente prevale su numero/totale sbagliati (es. "cerco Darkrai e mi dà Lunatone")
+  await page.fill('#sn', '218'); await page.fill('#stt', '203'); await page.fill('#snm', 'Pikachu'); await page.click('#sgo');
+  await page.waitForSelector('#scanRes .summary b');
+  const bestManual = (await page.textContent('#scanRes .summary b')).trim();
+  assert(/Pikachu/.test(bestManual) && !/Rayquaza/.test(bestManual), 'nome scritto prevale sul numero di un’altra carta: ' + bestManual);
+  await page.fill('#sn', ''); await page.fill('#stt', ''); await page.fill('#snm', 'Rayquaza'); await page.click('#sgo');
+  await page.waitForFunction(() => { const b = document.querySelector('#scanRes .summary b'); return b && /Rayquaza/.test(b.textContent); });
+  await noHScroll('scanner ricerca');
   // v31: con https/localhost c'è "Inquadra dal vivo"; da un indirizzo http non sicuro lo scanner spiega perché manca
   assert(await page.locator('#live').count() === 1 && await page.locator('.nolive').count() === 0, 'fotocamera dal vivo in contesto sicuro');
   const p2 = await ctx.newPage(); await p2.goto(insecure + '/index.html'); await p2.waitForSelector('#view *');
