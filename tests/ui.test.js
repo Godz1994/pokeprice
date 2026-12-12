@@ -91,6 +91,7 @@ async function run(browser, base, png, label, opt) {
     if (offline && u.startsWith('https://api.tcgdex.net/')) return route.abort('internetdisconnected');
     if (u.startsWith('https://api.tcgdex.net/')) { const j = api(u); return j ? route.fulfill({ status: 200, contentType: 'application/json', headers: { 'Access-Control-Allow-Origin': '*' }, body: JSON.stringify(j) }) : route.fulfill({ status: 404, body: '' }); }
     if (u.startsWith('https://assets.tcgdex.net/')) return route.fulfill({ status: 200, contentType: 'image/png', headers: { 'Access-Control-Allow-Origin': '*' }, body: png });
+    if (/tesseract/.test(u)) return route.fulfill({ status: 200, contentType: 'text/javascript', body: 'window.Tesseract = { createWorker: async () => ({ setParameters: async () => {}, terminate: async () => {}, recognize: async () => { await new Promise((r) => setTimeout(r, 40)); return { data: { text: window.__ocr || "" } }; } }) };' }); // v36: lettore finto, legge window.__ocr
     return route.fulfill({ status: 404, body: '' }); // pokemontcg.io, Scrydex, Limitless, CDN: non raggiungibili
   });
   await page.addInitScript((seed) => {
@@ -262,6 +263,50 @@ async function run(browser, base, png, label, opt) {
   assert.deepStrictEqual(hit, ['shot', 'pick'], 'tocco sul campo foto');
   const [fc] = await Promise.all([page.waitForEvent('filechooser', { timeout: 4000 }), page.click('label:has(#shot)')]);
   assert(fc && !fc.isMultiple(), 'Scatta foto apre la scelta della foto');
+  // v36: scanner continuo con fotocamera finta (un canvas) e lettore finto (window.__ocr)
+  await page.evaluate(() => {
+    window.__ocr = ''; window.__cam = 'ok'; window.__streams = [];
+    const make = () => { const c = document.createElement('canvas'); c.width = 1080; c.height = 1920; const x = c.getContext('2d'); let n = 0; const t = setInterval(() => { x.fillStyle = '#345'; x.fillRect(0, 0, 1080, 1920); x.fillStyle = '#eee'; x.fillRect(140, 300, 800, 1120 + (n++ % 2)); }, 50); const s = c.captureStream(20); s.__t = t; window.__streams.push(s); return s; };
+    navigator.mediaDevices.getUserMedia = () => new Promise((ok, no) => { if (window.__cam === 'ok') ok(make()); else if (window.__cam === 'attesa') window.__allow = () => ok(make()); else no(Object.assign(new Error('x'), { name: window.__cam })); });
+    window.__vivi = () => window.__streams.filter((s) => s.getTracks().some((t) => t.readyState === 'live')).length;
+  });
+  const hintIs = (re) => page.waitForFunction((r) => new RegExp(r).test((document.querySelector('.lhint') || {}).textContent || ''), re, { timeout: 8000 });
+  const qty = (id) => page.evaluate((i) => (window.__pp.coll[i] || { qty: 0 }).qty, id);
+  const before = await qty('sv08-025');
+  // permesso negato: la spiegazione resta sullo schermo con le alternative, niente avviso che sparisce
+  await page.evaluate(() => { window.__cam = 'NotAllowedError'; }); await page.click('#live'); await page.waitForSelector('.lhelp:not([hidden])');
+  assert(/bloccata/.test(await page.textContent('.lhelp')) && await page.locator('.lhelp .lretry, .lhelp input[type=file]').count() === 3, 'aiuto permesso negato');
+  await page.waitForTimeout(300); await shot('live-bloccata');
+  // "Riprova" dopo aver dato il permesso: parte senza riaprire lo scanner
+  await page.evaluate(() => { window.__cam = 'ok'; }); await page.click('.lretry'); await page.waitForSelector('.lshot:not([disabled])'); await hintIs('cornice');
+  assert.strictEqual(await page.locator('.lhelp:not([hidden])').count(), 0, 'aiuto chiuso');
+  await shot('live-vuoto');
+  // lettura automatica: nessuno scatto, la carta compare sopra l'inquadratura e la fotocamera resta aperta
+  await page.evaluate(() => { window.__ocr = 'Pikachu HP 60\n025/191'; }); await page.waitForSelector('.lres:not([hidden])', { timeout: 8000 });
+  assert(/Pikachu/.test(await page.textContent('.lres')) && /Surging Sparks/.test(await page.textContent('.lres')), 'carta letta da sola');
+  assert.strictEqual(await qty('sv08-025'), before, 'senza modalità rapida non si aggiunge da solo'); await shot('live-carta');
+  const inView = await page.$$eval('.ladd, .lx, .lshot, .lquick', (b) => b.every((e) => { const r = e.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && r.height >= 44 && r.width >= 44; }));
+  assert(inView, 'pulsanti dello scanner dentro lo schermo e >= 44px');
+  await page.click('.ladd'); await hintIs('aggiunta'); assert.strictEqual(await qty('sv08-025'), before + 1, 'aggiunta con un tocco');
+  assert(/Fine · 1/.test(await page.textContent('.lx')) && await page.locator('.live').count() === 1, 'conto della sessione, scanner ancora aperto');
+  // modalità rapida: la stessa carta ferma non si ripete, una nuova si aggiunge da sola, il tocco ne conta un'altra copia
+  await page.click('.lquick'); await page.waitForTimeout(700); assert.strictEqual(await qty('sv08-025'), before + 1, 'carta ferma: nessuna copia doppia');
+  const bP = await qty('swsh7-001'); await page.evaluate(() => { window.__ocr = 'Pinsir\n001/203'; });
+  await page.waitForFunction((n) => (window.__pp.coll['swsh7-001'] || { qty: 0 }).qty === n, bP + 1, { timeout: 8000 });
+  await page.waitForTimeout(700); assert.strictEqual(await qty('swsh7-001'), bP + 1, 'rapida: una sola copia');
+  await page.click('.lframe'); await page.waitForFunction((n) => window.__pp.coll['swsh7-001'].qty === n, bP + 2, { timeout: 8000 });
+  // rapida, nome che non corrisponde: chiede conferma
+  await page.evaluate(() => { window.__ocr = '??\n218/203'; }); await page.waitForFunction(() => /Rayquaza/.test(document.querySelector('.lres').textContent)); await hintIs('Non sono sicuro');
+  await page.click('.lquick'); await page.click('.lx'); await page.waitForSelector('.live', { state: 'detached' });
+  assert.strictEqual(await page.evaluate(() => window.__vivi()), 0, 'fotocamera spenta alla chiusura');
+  assert(/Aggiunte in questa sessione: 3/.test(await page.textContent('#scanLog')), 'elenco della sessione'); await noHScroll('dopo scanner');
+  // permesso dato in ritardo: lo scanner aspetta (prima si chiudeva da solo dopo 12 s)
+  await page.evaluate(() => { window.__ocr = ''; window.__cam = 'attesa'; }); await page.click('#live'); await page.waitForSelector('.lhelp:not([hidden])', { timeout: 9000 });
+  assert(/Aspetto il permesso/.test(await page.textContent('.lhelp')), 'aiuto mentre aspetta'); await page.waitForTimeout(6000);
+  assert.strictEqual(await page.locator('.live').count(), 1, 'lo scanner non si chiude mentre si decide');
+  await page.evaluate(() => window.__allow()); await page.waitForSelector('.lshot:not([disabled])'); assert.strictEqual(await page.locator('.lhelp:not([hidden])').count(), 0, 'parte appena arriva il permesso');
+  await page.keyboard.press('Escape'); await page.waitForSelector('.live', { state: 'detached' }); assert.strictEqual(await page.evaluate(() => window.__vivi()), 0, 'fotocamera spenta con Esc');
+  await page.click('#camHelp summary'); assert(await page.isVisible('#camDiag'), 'diagnosi disponibile'); await noHScroll('aiuto fotocamera'); await shot('scan-aiuto');
   const p2 = await ctx.newPage(); await p2.goto(insecure + '/index.html'); await p2.waitForSelector('#view *');
   await p2.click('nav [data-tab="scan"]'); await p2.waitForSelector('.nolive');
   assert(/indirizzo https/.test(await p2.textContent('.nolive')) && await p2.locator('#live').count() === 0 && await p2.locator('#shot').count() === 1, 'spiegazione senza https');

@@ -3,8 +3,9 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
   const API = 'https://api.tcgdex.net/v2';
+  const APP_V = 'v36'; // uguale a CACHE in sw.js (controllato dai test)
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -1149,7 +1150,11 @@
   /* ---------- Scanner ---------- */
   // La foto viene letta (OCR) nel browser: nessuna immagine esce dal dispositivo.
   // Si legge il numero stampato in basso (es. 025/165): il totale identifica il set, il numero la carta.
-  const OCR_URL = 'https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js'; // v24: versione fissata
+  // v24: versione fissata. v36: due fonti con gli stessi pacchetti npm: alcune reti (es. il DNS di un router) non trovano jsDelivr
+  // e senza lettore lo scanner non partiva. Si prova la prima, poi la seconda; funziona quella che risponde.
+  const OCR_SRC = ['https://cdn.jsdelivr.net/npm/', 'https://unpkg.com/'].map((b) => ({ host: new URL(b).host, js: b + 'tesseract.js@5.1.1/dist/tesseract.min.js',
+    opt: { workerPath: b + 'tesseract.js@5.1.1/dist/worker.min.js', corePath: b + 'tesseract.js-core@5.1.1', langPath: b + '@tesseract.js-data/eng@1.0.0/4.0.0_best_int' } }));
+  let ocrSrc = 0;
   let scanLog = [], scanOnFile = null, scanBest = null;
   // v21: bottone "Scansiona la prossima" = etichetta con il campo foto dentro (su iPhone apre la fotocamera solo così, al tocco)
   // v22: se l'ultima foto è stata fatta con l'inquadratura dal vivo, "Scansiona la prossima" riapre quella
@@ -1159,79 +1164,228 @@
     root.querySelectorAll('input.nxt').forEach((i) => (i.onchange = (e) => scanOnFile && scanOnFile(e, true)));
     root.querySelectorAll('button.nxl').forEach((b) => (b.onclick = () => openLive(true))); };
 
-  /* v22: inquadratura dal vivo – anteprima della fotocamera con la cornice della carta; lo scatto prende solo
-     la zona della cornice (con un piccolo margine). Se il browser non la permette resta il campo foto. */
+  /* v22: inquadratura dal vivo; v36: scanner continuo. La fotocamera resta aperta e legge da sola il numero nella
+     cornice: dopo due letture uguali mostra la carta in alto, si aggiunge con un tocco (o da sola in modalità rapida)
+     e si passa alla successiva senza chiudere nulla. Il pulsante tondo resta per leggere la foto intera.
+     Se la fotocamera non parte, il motivo e cosa fare restano scritti sullo schermo (mai solo un avviso che sparisce). */
   let liveUsed = false, liveCtl = null, scanOnBlob = null;
   const canLive = () => !!(window.isSecureContext && navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
-  function closeLive() { if (liveCtl) liveCtl(); }
+  const BROWSER = browserName(navigator.userAgent);
+  const helpOf = (kind) => camHelp(kind, { ios: IOS, browser: BROWSER, standalone: standalone() });
+  // Diario tecnico dello scanner: solo in memoria, esce dal telefono solo se l'utente lo copia.
+  const camLog = [], camT0 = Date.now();
+  const clog = (m) => { camLog.push(((Date.now() - camT0) / 1000).toFixed(1) + 's ' + m); if (camLog.length > 60) camLog.shift(); };
+  const camReport = async () => {
+    let perm = 'non disponibile'; try { perm = (await navigator.permissions.query({ name: 'camera' })).state; } catch {}
+    return ['PokéPrice ' + APP_V + ' – diagnosi scanner', 'Browser: ' + (BROWSER || '?') + (standalone() ? ' (app sulla Home)' : ''), navigator.userAgent,
+      'https: ' + (window.isSecureContext ? 'sì' : 'no') + ' · fotocamera dal vivo: ' + (canLive() ? 'sì' : 'no') + ' · permesso: ' + perm,
+      'schermo: ' + innerWidth + '×' + innerHeight, ...camLog].join('\n');
+  };
+  const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
+  const closeStream = (st) => { if (st) st.getTracks().forEach((t) => { t.onended = null; t.stop(); }); };
+  async function camStream() {
+    const ask = (video) => navigator.mediaDevices.getUserMedia({ audio: false, video });
+    try { return await ask({ facingMode: { ideal: 'environment' }, width: { ideal: 2560 }, height: { ideal: 1440 } }); }
+    catch (e) { // misure o fotocamera posteriore non accettate: si prova senza pretese. Un permesso negato non si richiede.
+      if (e && (e.name === 'NotAllowedError' || e.name === 'SecurityError')) throw e;
+      clog('fotocamera: ' + ((e && e.name) || e) + ', riprovo senza misure'); return ask(true);
+    }
+  }
+  const FOTO_INPUT = (id, label, cap, cls) => `<label class="btn filebtn ${cls}">${label}<input type="file" accept="image/*" ${cap ? 'capture="environment"' : ''} class="fileover ${id}"></label>`;
   async function openLive(next) {
     if (liveCtl || !canLive()) return;
     const ov = document.createElement('div'); ov.className = 'live'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Inquadra la carta');
-    ov.innerHTML = `<video playsinline muted autoplay></video><div class="lmask"></div><div class="lframe"><i></i><i></i><i></i><i></i><span class="lnum">025/165</span></div>
-      <p class="lhint" aria-live="polite">Avvio la fotocamera…</p>
-      <div class="lbar"><button class="btn sec small lx">Chiudi</button><button class="lshot" aria-label="Scatta" disabled><span></span></button><button class="btn sec small ltorch" hidden aria-pressed="false">💡 Luce</button></div>`;
+    ov.innerHTML = `<video playsinline webkit-playsinline muted autoplay></video><div class="lmask"></div><div class="lframe"><i></i><i></i><i></i><i></i><span class="lnum">025/165</span></div>
+      <div class="ltop"><p class="lhint" aria-live="polite">Avvio la fotocamera…</p><div class="lres" hidden></div></div>
+      <div class="lalts" hidden></div><div class="lhelp" role="alert" hidden></div>
+      <div class="lbar"><button class="btn sec small lx">Chiudi</button><button class="lshot" aria-label="Scatta e leggi la foto intera" disabled><span></span></button><div class="lr"><button class="btn sec small lquick" aria-pressed="false" aria-label="Aggiunta rapida">⚡ Rapida</button><button class="btn sec small ltorch" aria-label="Luce" hidden aria-pressed="false">💡</button></div></div>`;
     document.body.appendChild(ov); document.body.classList.add('nolive-scroll');
-    const video = ov.querySelector('video'), fr = ov.querySelector('.lframe'), hint = ov.querySelector('.lhint'), shot = ov.querySelector('.lshot');
-    let stream = null, done = false, geo = null;
+    const q = (x) => ov.querySelector(x);
+    const video = q('video'), fr = q('.lframe'), hint = q('.lhint'), shot = q('.lshot'), top = q('.ltop'), res = q('.lres'), alts = q('.lalts'), help = q('.lhelp'), quick = q('.lquick');
+    video.muted = true; video.playsInline = true;
+    let stream = null, done = false, geo = null, run = 0, vote = null, cands = null, added = 0, asking = false, adding = false, fast = !!store.get('pp_squick', false), busy = false;
+    const say = (m) => { if (hint.textContent !== m) hint.textContent = m; };
     const place = () => {
-      const r = ov.getBoundingClientRect(), hb = hint.getBoundingClientRect(), bb = ov.querySelector('.lbar').getBoundingClientRect();
-      geo = liveFrame(video.videoWidth || 1280, video.videoHeight || 720, r.width, r.height, 0.06, hb.bottom - r.top + 10, r.bottom - bb.top);
+      const r = ov.getBoundingClientRect(), hb = top.getBoundingClientRect(), bb = q('.lbar').getBoundingClientRect();
+      geo = liveFrame(video.videoWidth || 720, video.videoHeight || 1280, r.width, r.height, 0.06, hb.bottom - r.top + 6, r.bottom - bb.top);
       if (!geo) return; const f = geo.frame; fr.style.cssText = `left:${f.x}px;top:${f.y}px;width:${f.w}px;height:${f.h}px`;
     };
     const onKey = (e) => { if (e.key === 'Escape') close(); };
-    const onVis = () => { if (document.hidden) close(); };
+    // App in secondo piano: si spegne la fotocamera e la si riaccende al ritorno (prima lo scanner si chiudeva).
+    const onVis = () => {
+      if (document.hidden) { if (stream) { clog('in secondo piano'); run++; closeStream(stream); stream = null; shot.disabled = true; } }
+      else if (!stream && !asking && !done && help.hidden) start(); // se la richiesta è ancora aperta non se ne fa un'altra
+    };
     function close() {
-      if (done) return; done = true; liveCtl = null;
-      if (stream) stream.getTracks().forEach((t) => t.stop());
+      if (done) return; done = true; run++; liveCtl = null; clog('chiuso');
+      closeStream(stream); stream = null; video.srcObject = null;
       removeEventListener('resize', place); removeEventListener('keydown', onKey); document.removeEventListener('visibilitychange', onVis);
       document.body.classList.remove('nolive-scroll'); ov.classList.add('out');
       setTimeout(() => ov.remove(), calm() ? 0 : 200);
+      if (cands && $('#scanRes')) showScanResults(cands); // l'ultima carta letta resta nella pagina
+      if (added) liveUsed = true;
     }
-    liveCtl = close;
-    addEventListener('resize', place); addEventListener('keydown', onKey); document.addEventListener('visibilitychange', onVis);
-    ov.querySelector('.lx').onclick = close; place();
-    try {
-      // v33: alcuni browser su iPhone non rispondono mai alla richiesta: dopo 12 s si chiude e si propone "Scatta foto"
-      const ask = navigator.mediaDevices.getUserMedia({ audio: false, video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-      ask.then((s) => { if (done) s.getTracks().forEach((t) => t.stop()); }, () => {}); // risposta arrivata dopo la chiusura: spegni la fotocamera
-      stream = await Promise.race([ask, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('timeout'), { name: 'TimeoutError' })), 12000))]);
-    } catch (err) {
-      close(); toast(err && err.name === 'NotAllowedError' ? 'Permesso fotocamera negato: usa “Scatta foto”' : err && err.name === 'TimeoutError' ? 'La fotocamera non risponde in questo browser: usa “Scatta foto”' : 'Fotocamera non disponibile: usa “Scatta foto”');
-      return;
+    // Riquadro di aiuto: resta finché non si risolve, con le alternative sempre a portata di dito.
+    function showHelp(kind) {
+      const h = helpOf(kind); clog('aiuto: ' + kind); say(kind === 'slow' ? 'Aspetto la fotocamera…' : kind === 'ocr' ? 'Lettore non disponibile' : 'Fotocamera ferma');
+      help.innerHTML = `<b>${esc(h.title)}</b><ol>${h.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="qacts"><button class="btn lretry">Riprova</button>${FOTO_INPUT('hshot', '📷 Scatta foto', true, 'sec')}${FOTO_INPUT('hpick', 'Scegli immagine', false, 'sec')}</div>`;
+      help.hidden = false;
+      help.querySelector('.lretry').onclick = () => { vote = null; clearRes(); start(); };
+      help.querySelectorAll('input').forEach((i) => (i.onchange = (e) => { const f = e.target.files[0]; if (!f) return; clog('foto ricevuta'); cands = null; close(); if (scanOnBlob) scanOnBlob(f, next); }));
     }
-    if (done) { stream.getTracks().forEach((t) => t.stop()); return; }
-    video.srcObject = stream;
-    try { await video.play(); } catch {}
-    const ready = () => { place(); shot.disabled = false; hint.textContent = 'Allinea la carta alla cornice, con il numero in basso leggibile'; shot.focus && shot.focus(); };
-    if (video.videoWidth) ready(); else video.addEventListener('loadedmetadata', ready, { once: true });
-    // luce (torcia) solo dove il browser la offre
-    const track = stream.getVideoTracks()[0], caps = track && track.getCapabilities ? track.getCapabilities() : {};
-    if (caps && caps.torch) {
-      const tb = ov.querySelector('.ltorch'); tb.hidden = false;
+    // Disegna una zona del video; k = ingrandimento (i numeri sono piccoli).
+    const grab = (z, width) => { const k = Math.min(3, Math.max(1, width / z.w)), c = mkCanvas(Math.round(z.w * k), Math.round(z.h * k)), cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(video, z.x, z.y, z.w, z.h, 0, 0, c.width, c.height); return c; };
+    async function start() {
+      const my = ++run; help.hidden = true; shot.disabled = true; closeStream(stream); stream = null;
+      say('Avvio la fotocamera…'); clog('chiedo la fotocamera'); place();
+      const slow = setTimeout(() => { if (my === run) showHelp('slow'); }, 7000); // non annulla la richiesta: può arrivare il permesso
+      let st; asking = true; try { st = await camStream(); }
+      catch (err) { if (my === run) asking = false; clearTimeout(slow); clog('fotocamera: ' + ((err && err.name) || err)); if (my === run) showHelp((err && err.name) || 'NotReadableError'); return; }
+      clearTimeout(slow);
+      if (my !== run) { closeStream(st); return; }
+      asking = false;
+      stream = st; help.hidden = true; const track = st.getVideoTracks()[0];
+      if (track) track.onended = () => { if (my === run) { run++; stream = null; shot.disabled = true; showHelp('ended'); } };
+      video.srcObject = st;
+      // play() non si aspetta: in alcuni browser su iPhone non risponde mai e lo scatto restava spento
+      const play = () => { try { const p = video.play(); if (p && p.catch) p.catch((e) => clog('play: ' + (e && e.name))); } catch {} };
+      play(); video.onloadedmetadata = () => { play(); place(); };
+      for (let i = 0; i < 40 && my === run && !(video.videoWidth && video.readyState >= 2); i++) { await sleep(150); if (i % 10 === 9) play(); }
+      if (my !== run) return;
+      if (!video.videoWidth) { closeStream(stream); stream = null; showHelp('black'); return; }
+      clog(`video ${video.videoWidth}×${video.videoHeight}`); place(); shot.disabled = false;
+      // luce (torcia) solo dove il browser la offre
+      let caps = {}; try { caps = track.getCapabilities ? track.getCapabilities() : {}; } catch {}
+      const tb = q('.ltorch'); tb.hidden = !(caps && caps.torch); tb.setAttribute('aria-pressed', 'false');
       tb.onclick = async () => { const on = tb.getAttribute('aria-pressed') !== 'true'; try { await track.applyConstraints({ advanced: [{ torch: on }] }); tb.setAttribute('aria-pressed', String(on)); } catch {} };
+      watch(my);
     }
+    const IDLE = 'Metti la carta nella cornice: leggo da solo il numero in basso';
+    async function watch(my) {
+      let w; say('Carico il lettore (solo la prima volta)…');
+      try { w = await ocrWorker(); } catch (e) { clog('lettore: ' + (e.message || e)); if (my === run) { run++; closeStream(stream); stream = null; shot.disabled = true; showHelp('ocr'); } return; }
+      if (my !== run) return;
+      say(IDLE); let since = Date.now(), reads = 0;
+      while (my === run) {
+        if (busy || !alts.hidden || document.hidden || !geo) { await sleep(200); since = Date.now(); continue; }
+        let txt = '';
+        try { txt = await ocrRead(w, grab(liveStrips(geo.src).num, 1500), '6'); } catch (e) { clog('lettura: ' + (e.message || e)); if (my !== run) return; dropWorker(); run++; closeStream(stream); stream = null; shot.disabled = true; showHelp('ocr'); return; }
+        if (my !== run) return;
+        const info = parseCollector(txt), key = scanKey(info); vote = scanVote(vote, key); reads++;
+        if (reads === 1) clog('prima lettura fatta');
+        if (vote.hit) { clog('letto ' + vote.hit); await found(my, w, info, vote.hit); since = Date.now(); }
+        else if (Date.now() - since > 9000) say(cands ? 'Pronto per la prossima carta' : 'Non leggo il numero: avvicina la carta, evita i riflessi o premi il pulsante tondo');
+        await sleep(80);
+      }
+    }
+    async function found(my, w, info, key) {
+      busy = true; say(`Letto ${key}, cerco la carta…`);
+      try {
+        let top1 = ''; try { top1 = await ocrRead(w, grab(liveStrips(geo.src).name, 1200), '6'); } catch {}
+        const L = await lookupCard({ info, name: guessName(top1), text: top1, strictName: false });
+        if (my !== run) return;
+        // senza una carta con quel numero il ripiego per nome sarebbe un'ipotesi: meglio rileggere
+        const ok = L.filter((c) => matchCardNum(c, info.num, info.prefix));
+        if (!ok.length) { vote = { hist: [], last: '' }; clearRes(); say(`Nessuna carta ${key}: riprovo a leggere`); return; }
+        await getCard(ok[0].id).catch(() => null); flushCards(); if (my !== run) return;
+        if (navigator.vibrate) try { navigator.vibrate(30); } catch {}
+        const sure = scanSure(ok, top1);
+        show(ok, sure);
+        if (fast && sure) await add(); else say(fast ? 'Non sono sicuro: controlla e tocca ＋' : 'È questa? Tocca ＋ per aggiungerla, o passa alla prossima');
+      } catch (e) { if (my === run) { vote = { hist: [], last: '' }; say('Non riesco a cercarla: ' + (e.message || e)); } }
+      finally { busy = false; }
+    }
+    function show(L) {
+      cands = L; const b = L[0], bc = cards[b.id], cm = bc && pickCM(bc.cm), own = coll[b.id] ? coll[b.id].qty : 0;
+      res.innerHTML = `${img(b, 'low')}<div class="lt"><b>${esc(b.name)}</b><span>${esc(b.setName || (bc && bc.setName) || '')} · #${esc(b.localId)}</span><span class="lp">${cm ? fmtEUR(cm.price) : 'Prezzo non disponibile'}${own ? ` · ne hai ${own}` : ''}</span></div>
+        ${L.length > 1 ? `<button class="btn sec small lalt" aria-label="Altre ${L.length - 1} carte possibili">Altre ${L.length - 1}</button>` : ''}<button class="btn small ladd" aria-label="Aggiungi ${esc(b.name)}">＋</button>`;
+      res.hidden = false; place();
+      res.querySelector('.ladd').onclick = () => add();
+      const al = res.querySelector('.lalt'); if (al) al.onclick = () => {
+        alts.innerHTML = `<b>Qual è la tua?</b><div class="grid">${L.map((c, i) => `<button class="lc" data-i="${i}">${img(c)}<span class="n">${esc(c.name)}</span><span class="s">${esc(c.setName || c.id)} #${esc(c.localId)}</span></button>`).join('')}</div>`;
+        alts.hidden = false;
+        alts.onclick = async (e) => { const t = e.target.closest('[data-i]'); if (!t) return; const i = +t.dataset.i; alts.hidden = true; await getCard(L[i].id).catch(() => null); flushCards(); if (!done) { show([L[i], ...L.filter((_, j) => j !== i)]); say('Tocca ＋ per aggiungerla'); } };
+      };
+    }
+    async function add() {
+      if (!cands || adding) return; const b = cands[0]; adding = true; // un doppio tocco non aggiunge due copie
+      try {
+        const r = await addScanned(b.id); if (done) return; added++;
+        show(cands); res.classList.remove('ok'); void res.offsetWidth; res.classList.add('ok');
+        say(`${r.name} aggiunta (×${r.qty}). Passa alla prossima · stessa carta: tocca lo schermo`); count();
+      } catch (e) { say('Non riesco ad aggiungerla: ' + (e.message || e)); }
+      finally { adding = false; }
+    }
+    const clearRes = () => { cands = null; res.hidden = true; res.innerHTML = ''; alts.hidden = true; };
+    const count = () => { q('.lx').textContent = added ? `Fine · ${added}` : 'Chiudi'; };
+    const drawQuick = () => { quick.setAttribute('aria-pressed', String(fast)); };
+    quick.onclick = () => { fast = !fast; store.set('pp_squick', fast); drawQuick(); say(fast ? 'Aggiunta rapida attiva: se sono sicuro aggiungo da solo' : 'Aggiunta rapida spenta: confermi tu ogni carta'); };
+    // Tocco sull'inquadratura: rilegge anche la stessa carta (per le copie doppie)
+    q('.lmask').onclick = fr.onclick = () => { if (!stream || busy) return; vote = { hist: [], last: '' }; say('Rileggo la carta…'); };
+    liveCtl = close; drawQuick();
+    addEventListener('resize', place); addEventListener('keydown', onKey); document.addEventListener('visibilitychange', onVis);
+    q('.lx').onclick = close;
     shot.onclick = () => {
-      if (!geo || !video.videoWidth) return; place();
-      const s = geo.src, k = Math.min(2.5, Math.max(1, 1000 / s.w)); // ritagli piccoli ingranditi: aiuta l'OCR sul numero
-      const c = mkCanvas(Math.round(s.w * k), Math.round(s.h * k)), cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high';
-      cx.drawImage(video, s.x, s.y, s.w, s.h, 0, 0, c.width, c.height);
-      ov.classList.add('flash'); shot.disabled = true;
+      if (!geo || !video.videoWidth) return; place(); clog('scatto');
+      const s = geo.src, c = grab(s, Math.min(1000, s.w * 2.5)); // ritagli piccoli ingranditi: aiuta l'OCR sul numero
+      ov.classList.add('flash'); shot.disabled = true; cands = null;
       c.toBlob((b) => { close(); if (b && scanOnBlob) { liveUsed = true; scanOnBlob(b, next); } }, 'image/jpeg', 0.92);
     };
+    start();
   }
-  function loadTesseract() {
+  // v36: un solo lettore condiviso tra foto e scanner continuo (prima se ne creava uno a ogni foto); si spegne dopo 90 s.
+  let ocrP = null, ocrT = null, ocrChain = Promise.resolve();
+  function dropWorker() { const p = ocrP; ocrP = null; clearTimeout(ocrT); if (p) p.then((w) => w.terminate()).catch(() => {}); }
+  function ocrWorker() {
+    if (!ocrP) {
+      const t = Date.now(); clog('carico il lettore');
+      const one = (src) => { // una fonte: al massimo 45 s; se arriva dopo si spegne
+        let late = false; const p = loadTesseract(src.js).then((T) => new Promise((ok, no) => {
+          T.createWorker('eng', 1, { ...src.opt, errorHandler: (e) => no(e instanceof Error ? e : new Error(String(e))) }).then(ok, no);
+        }));
+        p.then((w) => { if (late) w.terminate(); }).catch(() => {});
+        return Promise.race([p, new Promise((_, no) => setTimeout(() => { late = true; no(new Error('il lettore non risponde')); }, 45000))]);
+      };
+      const mine = ocrP = (async () => {
+        let err; for (let i = 0; i < OCR_SRC.length; i++) {
+          const k = (ocrSrc + i) % OCR_SRC.length;
+          try { const w = await one(OCR_SRC[k]); ocrSrc = k; return w; } catch (e) { err = e; clog('lettore da ' + OCR_SRC[k].host + ': ' + ((e && e.message) || e)); }
+        }
+        throw err instanceof Error ? err : new Error(String(err));
+      })();
+      mine.then(() => clog('lettore pronto in ' + ((Date.now() - t) / 1000).toFixed(1) + 's'), () => { if (ocrP === mine) ocrP = null; });
+    }
+    return ocrP;
+  }
+  function ocrRead(w, canvas, psm) { // una lettura alla volta
+    clearTimeout(ocrT); ocrT = setTimeout(() => { if (!liveCtl) dropWorker(); }, 90000);
+    const job = ocrChain.then(async () => { await w.setParameters({ tessedit_pageseg_mode: psm }); const r = await w.recognize(enhance(canvas)); return (r && r.data && r.data.text) || ''; });
+    ocrChain = job.catch(() => {}); return job;
+  }
+  // Aggiunge una copia dalla scansione (scanner continuo e risultati nella pagina)
+  async function addScanned(id) {
+    const c = await getCard(id), qty = (coll[c.id] ? coll[c.id].qty : 0) + 1;
+    coll[c.id] = { ...(coll[c.id] || {}), qty, name: c.name, image: c.image, setName: c.setName }; saveColl(); scanLog.push(c.id); renderLog();
+    return { name: c.name, qty };
+  }
+  function loadTesseract(url) {
     if (window.Tesseract) return Promise.resolve(window.Tesseract);
     return new Promise((res, rej) => {
-      const el = document.createElement('script'); el.src = OCR_URL;
+      const el = document.createElement('script'); el.src = url;
       el.onload = () => (window.Tesseract ? res(window.Tesseract) : rej(new Error('Lettore di testo non disponibile')));
-      el.onerror = () => rej(new Error('Non riesco a caricare il lettore di testo (serve internet)'));
+      el.onerror = () => { el.remove(); rej(new Error('Non riesco a caricare il lettore di testo (serve internet)')); };
       document.head.appendChild(el);
     });
   }
   const mkCanvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
   async function prepImage(file) {
     let bmp;
-    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); } catch { bmp = await createImageBitmap(file); }
+    try { bmp = await createImageBitmap(file, { imageOrientation: 'from-image' }); }
+    catch { // v36: alcuni browser non accettano l'opzione o non hanno createImageBitmap: si passa da <img>, che rispetta l'orientamento
+      const u = URL.createObjectURL(file);
+      try { bmp = await new Promise((ok, no) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => no(new Error('immagine non leggibile')); i.src = u; }); } finally { setTimeout(() => URL.revokeObjectURL(u), 10000); }
+    }
+    if (!bmp.width || !bmp.height) throw new Error('immagine vuota');
     const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
     const W = Math.max(1, Math.round(bmp.width * k)), H = Math.max(1, Math.round(bmp.height * k));
     const raw = mkCanvas(W, H); raw.getContext('2d').drawImage(bmp, 0, 0, W, H);
@@ -1272,13 +1426,13 @@
     const pr = await prepImage(file);
     const prev = $('#scanPrev'); if (prev) { pr.full.style.cssText = 'width:100%;height:170px;object-fit:contain;background:#0e1424;border-radius:12px;margin-top:10px'; const note = []; if (pr.deg) { const p = document.createElement('p'); p.className = 'deskew'; p.textContent = `↻ Foto raddrizzata di ${Math.abs(pr.deg).toLocaleString('it-IT')}°`; note.push(p); } prev.replaceChildren(pr.full, ...note); prev.classList.add('reading'); }
     status('Carico il lettore (la prima volta può volerci un po’)…', 'load');
-    const T = await loadTesseract(), w = await T.createWorker('eng'), out = {};
+    const w = await ocrWorker().catch((e) => { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); throw e; }), out = {};
     try {
-      const step = async (k, psm, label) => { status(`Leggo ${label}…`, k); await w.setParameters({ tessedit_pageseg_mode: psm }); const r = await w.recognize(enhance(pr[k])); out[k] = (r && r.data && r.data.text) || ''; };
+      const step = async (k, psm, label) => { status(`Leggo ${label}…`, k); out[k] = await ocrRead(w, pr[k], psm); };
       await step('bottom', '6', 'il numero');
       await step('top', '6', 'il nome');
       if (!parseCollector(out.bottom)) await step('full', '3', 'la carta intera');
-    } finally { try { await w.terminate(); } catch {} const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); }
+    } catch (e) { dropWorker(); throw e; } finally { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); }
     return out;
   }
 
@@ -1321,10 +1475,13 @@
 
   function viewScan() {
     view.innerHTML = `<div class="summary"><b>Scansiona una carta</b>
-      <p class="small muted">Inquadra la carta intera, ben illuminata e dritta, con il numero in basso (es. 025/165) ben visibile.</p>
-      ${canLive() ? '<button class="btn wide" id="live">🎯 Inquadra dal vivo</button>' : `<p class="small muted nolive" role="note">${window.isSecureContext ? 'Questo browser non dà accesso alla fotocamera dal vivo.' : 'La fotocamera dal vivo funziona solo aprendo l’app dal suo indirizzo https (non da un indirizzo http o da un file).'} Usa “Scatta foto”: si apre la fotocamera del telefono.</p>`}
+      <p class="small muted">Appoggia la carta su un piano chiaro, senza riflessi. Lo scanner legge da solo il numero in basso (es. 025/165).</p>
+      ${canLive() ? '<button class="btn wide" id="live">🎯 Apri lo scanner</button>' : `<p class="small muted nolive" role="note">${window.isSecureContext ? 'Questo browser non dà accesso alla fotocamera dal vivo.' : 'La fotocamera dal vivo funziona solo aprendo l’app dal suo indirizzo https (non da un indirizzo http o da un file).'} Usa “Scatta foto”: si apre la fotocamera del telefono.</p>`}
       <div class="tools"><label class="btn filebtn${canLive() ? ' sec' : ''}">📷 Scatta foto<input type="file" accept="image/*" capture="environment" id="shot" class="fileover"></label>
         <label class="btn sec filebtn">Scegli immagine<input type="file" accept="image/*" id="pick" class="fileover"></label></div>
+      <details class="camhelp" id="camHelp"><summary>La fotocamera non si apre?</summary><ol>${helpOf(canLive() ? 'NotAllowedError' : window.isSecureContext ? 'none' : 'insecure').steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol>
+        <p class="small muted">Se “Scatta foto” non apre nulla, usa “Scegli immagine”: nel menu dell’iPhone c’è anche “Scatta foto”.</p>
+        <button class="btn sec small" id="camDiag">Copia la diagnosi</button></details>
       <div class="scanbar" id="scanBar" hidden><i></i></div><div id="scanStatus" class="muted small" aria-live="polite"></div><div id="scanPrev"></div></div>
       <div class="summary"><b>Oppure cerca per numero</b>
         <p class="small muted">Se la lettura sbaglia, correggi qui. Numero e totale bastano: il totale identifica il set.</p>
@@ -1341,17 +1498,21 @@
       b.firstChild.style.width = Math.round(scanProgress(stage) * 100) + '%';
       if (stage === 'done') setTimeout(() => { if (b.classList.contains('end')) b.hidden = true; }, 1200);
     };
-    const onFile = (e, next) => { const f = e.target.files[0]; e.target.value = ''; if (f) { liveUsed = false; onImage(f, next); } };
+    const onFile = (e, next) => { const f = e.target.files[0]; e.target.value = ''; if (f) { clog(`foto: ${f.type || '?'} ${Math.round(f.size / 1024)} KB`); liveUsed = false; onImage(f, next); } };
     const onImage = async (f, next) => {
       if (next) { // foto successiva: pulisco il risultato vecchio e torno in cima, dove si vede la lettura
         const r = $('#scanRes'); if (r) r.innerHTML = '';
         const top = view.querySelector('.summary'); if (top && top.scrollIntoView) top.scrollIntoView({ behavior: calm() ? 'auto' : 'smooth', block: 'start' });
       }
       try { handleScan(await readPhoto(f, status), status); }
-      catch (err) { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); status('Lettura non riuscita: ' + (err.message || err) + '. Usa la ricerca per numero qui sotto.', 'err'); }
+      catch (err) { clog('foto non letta: ' + (err.message || err)); const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); status('Lettura non riuscita: ' + (err.message || err) + '. Usa la ricerca per numero qui sotto.', 'err'); }
     };
     scanOnFile = onFile; $('#shot').onchange = (e) => onFile(e); $('#pick').onchange = (e) => onFile(e);
     scanOnBlob = onImage; const lv = $('#live'); if (lv) lv.onclick = () => openLive(false);
+    // v36: se il tocco non apre nulla la spiegazione è già lì (quando la fotocamera si apre non si vede nemmeno)
+    $('#shot').onclick = () => { clog('tocco su Scatta foto'); const e = $('#scanStatus'); if (e) e.textContent = ''; if (IOS) setTimeout(() => { const e = $('#scanStatus'); if (e && !e.textContent) e.textContent = 'Non si è aperta la fotocamera? Usa “Scegli immagine” e poi “Scatta foto” dal menu.'; }, 600); };
+    $('#pick').onclick = () => clog('tocco su Scegli immagine');
+    $('#camDiag').onclick = async () => { const t = await camReport(); toast((await copyText(t)) ? 'Diagnosi copiata: incollala in chat' : 'Copia non riuscita'); };
     $('#sgo').onclick = () => {
       const num = $('#sn').value.trim(), total = $('#stt').value.trim(), name = $('#snm').value.trim();
       if (!num && !name) return toast('Scrivi almeno il numero o il nome');
@@ -1398,9 +1559,8 @@
     $('#qd').onclick = () => openCard(best.id);
     $('#qa').onclick = async () => {
       try {
-        const c = await getCard(best.id); const q = (coll[c.id] ? coll[c.id].qty : 0) + 1;
-        coll[c.id] = { ...(coll[c.id] || {}), qty: q, name: c.name, image: c.image, setName: c.setName }; saveColl(); scanLog.push(c.id);
-        $('#qn').textContent = 'In collezione: ×' + q; renderLog(); toast(`${c.name} aggiunta (×${q})`);
+        const r = await addScanned(best.id);
+        $('#qn').textContent = 'In collezione: ×' + r.qty; toast(`${r.name} aggiunta (×${r.qty})`);
         const qa = $('#qa'), acts = $('#qacts');
         if (acts && !acts.querySelector('input.nxt')) { // v21: dopo l'aggiunta il passo naturale è la carta successiva
           qa.textContent = '＋ Un’altra copia'; qa.className = 'btn sec';

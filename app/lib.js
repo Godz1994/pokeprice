@@ -490,7 +490,10 @@
     while ((m = re.exec(t))) {
       const num = fixDigits(m[2]), total = fixDigits(m[4]);
       if (!/^\d{1,3}$/.test(num) || !/^\d{1,3}$/.test(total) || !(+total > 0)) continue;
-      return { kind: 'num', prefix: m[1] || '', num, total, totalPrefix: m[3] || '' };
+      // v36: la sigla vale solo se è del numero (TG12/TG30, GG…, RC5/RC32: stampata due volte). "EN 081/198" o "SVI 081/198"
+      // sono lingua e set stampati accanto: prese come sigla la carta non si trovava.
+      const pre = m[1] && (m[1] === m[3] || /^(TG|GG)$/.test(m[1])) ? m[1] : '';
+      return { kind: 'num', prefix: pre, num, total, totalPrefix: m[3] || '' };
     }
     const pm = t.match(/(?:^|[^A-Za-z])(SWSH|SVP|HGSS|MEP|SV|SM|XY|BW|DP|ME)\s?-?\s?([0-9OIl]{3,4})(?![0-9])/);
     if (pm) { const num = fixDigits(pm[2]); if (/^\d{3,4}$/.test(num)) return { kind: 'promo', prefix: pm[1], num }; }
@@ -720,6 +723,60 @@
   }
 
 
+  /* v36: scanner continuo (la fotocamera resta aperta e legge da sola, come negli scanner di carte delle app). */
+  // Chiave di una lettura: due letture uguali = stessa carta. '' se non si è letto un numero valido.
+  function scanKey(info) {
+    if (!info || !info.num) return '';
+    const n = String(info.num).replace(/^0+(?=\d)/, '');
+    return info.kind === 'promo' ? `${info.prefix}${n}` : `${info.prefix || ''}${n}/${+info.total}`;
+  }
+  // Conferma: la stessa chiave deve uscire almeno `need` volte nelle ultime 4 letture. Una carta già confermata non
+  // torna finché non ne viene letta un'altra o non si azzera `last` (tocco sullo schermo = un'altra copia uguale).
+  function scanVote(st, key, need = 2) {
+    const k = key || '', hist = [...((st && st.hist) || []), k].slice(-4), last = (st && st.last) || '';
+    const ok = !!k && k !== last && hist.filter((x) => x === k).length >= need;
+    return { hist: ok ? [] : hist, last: ok ? k : last, hit: ok ? k : '' };
+  }
+  // La carta migliore è sicura? (serve per l'aggiunta automatica) Il nome letto deve assomigliare e staccare la seconda.
+  function scanSure(cands, text) {
+    if (!cands || !cands.length) return false;
+    const s = cands.map((c) => nameScore(text || '', c.name)), top = s[0];
+    return top >= 0.6 && s.slice(1).every((x) => x < top);
+  }
+  // Strisce da leggere dentro la cornice (coordinate del video): in basso il numero, in alto il nome.
+  function liveStrips(src) {
+    if (!src || !(src.w > 0) || !(src.h > 0)) return null;
+    const cut = (a, b) => ({ x: src.x, y: Math.round(src.y + src.h * a), w: src.w, h: Math.max(1, Math.round(src.h * (b - a))) });
+    return { num: cut(0.84, 1), name: cut(0.03, 0.18) };
+  }
+  // Su iPhone ogni browser ha il suo permesso fotocamera in Impostazioni: serve il nome giusto nelle istruzioni.
+  function browserName(ua) {
+    const u = String(ua || '');
+    if (/OPT\/|OPiOS|OPR\/|Opera/.test(u)) return 'Opera';
+    if (/EdgiOS|EdgA|Edg\//.test(u)) return 'Edge';
+    if (/FxiOS|Firefox/.test(u)) return 'Firefox';
+    if (/CriOS|Chrome\//.test(u)) return 'Chrome';
+    if (/Version\/[\d.]+.*Safari/.test(u)) return 'Safari';
+    return '';
+  }
+  // Perché la fotocamera non parte e cosa fare. kind = nome dell'errore del browser o 'slow' | 'black' | 'ended' | 'ocr' | 'insecure' | 'none'.
+  function camHelp(kind, o) {
+    const { ios, browser, standalone } = o || {}, app = standalone ? 'PokéPrice' : browser || 'il browser che stai usando';
+    const allow = ios
+      ? [`Apri Impostazioni dell’iPhone e cerca ${app === 'Safari' ? 'Safari → Fotocamera' : app}.`, app === 'Safari' ? 'Scegli “Chiedi” o “Consenti”.' : 'Attiva “Fotocamera”.', 'Torna qui e tocca “Riprova”. Se non cambia, ricarica la pagina.']
+      : ['Tocca l’icona accanto all’indirizzo del sito e consenti la fotocamera.', 'Torna qui e tocca “Riprova”.'];
+    switch (kind) {
+      case 'slow': return { title: 'Aspetto il permesso per la fotocamera', steps: ['Se vedi una richiesta, tocca “Consenti”: lo scanner parte da solo.', 'Se non vedi nessuna richiesta:', ...allow] };
+      case 'NotAllowedError': case 'SecurityError': return { title: 'La fotocamera è bloccata', steps: allow };
+      case 'NotReadableError': case 'AbortError': case 'ended': return { title: 'La fotocamera si è fermata', steps: ['Chiudi le altre app che la stanno usando (videochiamate, Fotocamera).', 'Poi tocca “Riprova”.'] };
+      case 'NotFoundError': case 'OverconstrainedError': return { title: 'Non trovo una fotocamera', steps: ['Su questo dispositivo il browser non vede nessuna fotocamera.', 'Usa una foto già fatta o la ricerca per numero.'] };
+      case 'black': return { title: 'L’immagine non parte', steps: ['Tocca “Riprova” per far partire il video.', 'Se resta nero, chiudi e riapri il browser.'] };
+      case 'ocr': return { title: 'Non riesco a caricare il lettore', steps: ['La prima volta serve internet per scaricarlo.', 'Controlla la connessione e tocca “Riprova”.'] };
+      case 'insecure': return { title: 'Serve l’indirizzo https', steps: ['La fotocamera dal vivo funziona solo aprendo l’app dal suo indirizzo https.'] };
+      default: return { title: 'Questo browser non apre la fotocamera dal vivo', steps: ['Usa “Scatta foto” qui sotto.', ...(ios && browser !== 'Safari' ? ['Oppure apri lo stesso indirizzo in Safari.'] : [])] };
+    }
+  }
+
   // v23: raddrizzamento. Stima di quanto è storta la foto (gradi, positivo = ruotata in senso orario) da un'immagine
   // in scala di grigi `g` (w×h): punti di bordo orizzontali e verticali (bordi della carta, riquadri, righe di testo)
   // proiettati per ogni angolo tra ±maxDeg; vince l'angolo che li allinea meglio. `gain` = quanto l'angolo scelto
@@ -915,7 +972,7 @@
     BACKUP_DAYS, NUDGE_SNOOZE_DAYS, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay,
     searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats,
     buyOf, entryGain, collGain, fold, COLL_SORTS, collRows, collSets, fitText,
-    liveFrame, CARD_RATIO, skewAngle, deskewDeg,
+    liveFrame, CARD_RATIO, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, browserName, camHelp,
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,
