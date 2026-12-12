@@ -143,6 +143,36 @@ async function run(browser, base, png, label, opt) {
   await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
   await shot('cerca');
 
+  // v35 (F): Possedute / Mancanti nei risultati, combinati con set e ordine, e ritorno a Tutte
+  assert.strictEqual(await page.locator('#sfown button').count(), 3, 'tre pulsanti filtro');
+  await page.click('#sfown button[data-o="owned"]'); await page.waitForTimeout(100);
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-025'], 'solo possedute');
+  assert.strictEqual(await page.locator('#sfown button[data-o="owned"]').getAttribute('aria-pressed'), 'true', 'aria-pressed');
+  await page.click('#sfown button[data-o="missing"]'); await page.waitForTimeout(100);
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-238'], 'solo mancanti');
+  // prezzi scaricati dopo il cambio filtro con ordine per prezzo
+  await page.selectOption('#rsort', 'price-asc'); await page.click('#sfown button[data-o="missing"]');
+  await page.waitForFunction(() => document.querySelectorAll('#res .card .sp').length === 1);
+  await page.selectOption('#rsort', 'new');
+  // nessun risultato col filtro: messaggio chiaro e pulsanti ancora visibili
+  await page.fill('#q', 'Rayquaza'); await page.press('#q', 'Enter'); await page.waitForSelector('#res .card');
+  await page.click('#sfown button[data-o="missing"]'); await page.waitForSelector('#res .empty');
+  assert(/Le hai già tutte/.test(await page.textContent('#res')), 'messaggio nessun mancante');
+  assert.strictEqual(await page.locator('#sfown button').count(), 3, 'pulsanti ancora visibili');
+  // nuova ricerca: torna a Tutte e il filtro non è salvato
+  await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter'); await page.waitForSelector('#sfown button[data-o="all"].on');
+  assert.strictEqual(await page.locator('#res .card').count(), 2, 'nuova ricerca: Tutte');
+  assert.strictEqual(await page.evaluate(() => localStorage.getItem('pp_sfown')), null, 'filtro non salvato');
+  // combinazione con il filtro set (serve una ricerca con più set)
+  await page.fill('#q', 'a'); await page.press('#q', 'Enter'); await page.waitForSelector('#rset');
+  await page.selectOption('#rset', 'swsh7'); await page.waitForTimeout(100);
+  await page.click('#sfown button[data-o="owned"]'); await page.waitForTimeout(100);
+  assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['swsh7-218'], 'possedute + set');
+  await page.click('#sfown button[data-o="missing"]'); await page.waitForSelector('#res .empty');
+  assert(/Le hai già tutte/.test(await page.textContent('#res')), 'mancanti + set: nessun risultato');
+  await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter'); await page.waitForSelector('#sfown button[data-o="all"].on');
+  await noHScroll('cerca filtri');
+
   await tab('sets'); await page.waitForTimeout(400); await noHScroll('set');
 
   await tab('coll'); await page.waitForSelector('#crows .row'); await page.waitForTimeout(500);

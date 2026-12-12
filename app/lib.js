@@ -730,10 +730,25 @@
     const n = String(info.num).replace(/^0+(?=\d)/, '');
     return info.kind === 'promo' ? `${info.prefix}${n}` : `${info.prefix || ''}${n}/${+info.total}`;
   }
-  // Conferma: la stessa chiave deve uscire almeno `need` volte nelle ultime 4 letture. Una carta già confermata non
+  // Lettura tollerante, solo per lo scanner (poi il totale si controlla con i set veri): il simbolo di rarità accanto al numero
+  // diventa spesso uno 0 in più ("36/1460") e la barra un 7 o un 1 ("1217149"). Scarta "01/198": con un totale a 3 cifre
+  // lo zero iniziale si stampa solo nei numeri a 3 cifre, quindi manca una cifra.
+  function parseLoose(text) {
+    const t = String(text || '');
+    let r = parseCollector(t) || parseCollector(t.replace(/(\/\s*[0-9OIl|]{2,3})[0Oo](?![0-9])/g, '$1'));
+    if (!r) { const m = t.match(/(?:^|[^0-9])(\d{3})[17](\d{3})0?(?![0-9])/); if (m) r = parseCollector(`${m[1]}/${m[2]}`); }
+    if (r && r.kind === 'num' && !r.prefix && r.num[0] === '0' && r.num.length < r.total.length) return null;
+    return r;
+  }
+  // Nomi da provare a partire dalla riga letta in alto: senza "Basic"/"HP", parola per parola, e con una lettera in meno ai bordi.
+  function nameTries(text) {
+    const w = fold(text).split(/[^a-z'-]+/).filter((x) => x.length >= 4 && !STOP.test(x) && !/^(supporter|stadium|tool)/.test(x)).sort((a, b) => b.length - a.length).slice(0, 2);
+    return [...new Set([...w, ...w.filter((x) => x.length >= 6).flatMap((x) => [x.slice(0, -1), x.slice(1)])])];
+  }
+  // Conferma: la stessa chiave deve uscire almeno `need` volte nelle ultime 8 letture. Una carta già confermata non
   // torna finché non ne viene letta un'altra o non si azzera `last` (tocco sullo schermo = un'altra copia uguale).
   function scanVote(st, key, need = 2) {
-    const k = key || '', hist = [...((st && st.hist) || []), k].slice(-4), last = (st && st.last) || '';
+    const k = key || '', hist = [...((st && st.hist) || []), k].slice(-8), last = (st && st.last) || '';
     const ok = !!k && k !== last && hist.filter((x) => x === k).length >= need;
     return { hist: ok ? [] : hist, last: ok ? k : last, hit: ok ? k : '' };
   }
@@ -743,11 +758,29 @@
     const s = cands.map((c) => nameScore(text || '', c.name)), top = s[0];
     return top >= 0.6 && s.slice(1).every((x) => x < top);
   }
-  // Strisce da leggere dentro la cornice (coordinate del video): in basso il numero, in alto il nome.
+  // Zone da leggere dentro la cornice (src = riquadro nel video, margine 6% compreso), a rotazione: ognuna sbaglia in modo diverso e
+  // due letture uguali confermano. Posizioni, misure e modi scelti provando 44 carte vere di 22 set: numero a sinistra dalle
+  // Sole e Luna in poi, a destra nelle più vecchie. w = larghezza a cui ingrandire, psm = modo di Tesseract, wl = solo numeri e maiuscole.
+  const ZONES = [
+    { a: 0.05, t: 0.865, b: 0.46, d: 0.945, w: 600, psm: '11' }, { a: 0.1, t: 0.878, b: 0.42, d: 0.93, w: 600, psm: '7' },
+    { a: 0.6, t: 0.875, b: 0.96, d: 0.955, w: 800, psm: '11' }, { a: 0.1, t: 0.878, b: 0.42, d: 0.93, w: 600, psm: '11', wl: true },
+  ];
+  const NAME_ZONE = { a: 0.05, t: 0.07, b: 0.75, d: 0.135, w: 900, psm: '6' }, NAME_ZONE2 = { ...NAME_ZONE, t: 0.1, b: 0.9, d: 0.18 }; // la seconda per gli Allenatori
   function liveStrips(src) {
     if (!src || !(src.w > 0) || !(src.h > 0)) return null;
-    const cut = (a, b) => ({ x: src.x, y: Math.round(src.y + src.h * a), w: src.w, h: Math.max(1, Math.round(src.h * (b - a))) });
-    return { num: cut(0.84, 1), name: cut(0.03, 0.18) };
+    const cut = (z) => ({ x: Math.round(src.x + src.w * z.a), y: Math.round(src.y + src.h * z.t), w: Math.max(1, Math.round(src.w * (z.b - z.a))), h: Math.max(1, Math.round(src.h * (z.d - z.t))), width: z.w, psm: z.psm, wl: !!z.wl });
+    return { num: ZONES.map(cut), name: cut(NAME_ZONE), name2: cut(NAME_ZONE2) };
+  }
+  // Contrasto locale su scala di grigi: ogni punto rispetto alla media attorno. Il numero è spesso scritto sopra l'illustrazione.
+  function localContrast(g, w, h, win = 0.35, k = 2) {
+    const I = new Float64Array((w + 1) * (h + 1)), out = new Uint8ClampedArray(w * h), R = Math.max(4, Math.round(h * win));
+    for (let y = 0; y < h; y++) { let r = 0; for (let x = 0; x < w; x++) { r += g[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + r; } }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+      const m = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      out[y * w + x] = 200 + (g[y * w + x] - m) * k;
+    }
+    return out;
   }
   // Su iPhone ogni browser ha il suo permesso fotocamera in Impostazioni: serve il nome giusto nelle istruzioni.
   function browserName(ua) {
@@ -932,8 +965,12 @@
   ];
   // Filtra per set e ordina i risultati. priceOf(id) -> prezzo o null (senza prezzo sempre in fondo). Non cambia la lista data.
   function searchRows(list, o, priceOf) {
-    const set = o && o.set, sort = o && o.sort;
-    let L = (list || []).filter((c) => !set || setIdOf(c.id) === set);
+    const opt = o || {}, set = opt.set, sort = opt.sort;
+    // v35: Possedute = quantità > 0. Valori sconosciuti o has assente = Tutte.
+    const own = opt.own === 'owned' || opt.own === 'missing' ? opt.own : 'all';
+    const has = typeof opt.has === 'function' ? opt.has : null;
+    let L = (list || []).filter((c) => (!set || setIdOf(c.id) === set)
+      && (own === 'all' || !has || (own === 'owned' ? !!has(c.id) : !has(c.id))));
     if (sort === 'name') L = L.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'it'));
     else if (sort === 'price-desc' || sort === 'price-asc') {
       const k = sort === 'price-desc' ? -1 : 1, pr = (c) => { const p = priceOf ? priceOf(c.id) : null; return pos(p) ? p : null; };
@@ -972,7 +1009,7 @@
     BACKUP_DAYS, NUDGE_SNOOZE_DAYS, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay,
     searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats,
     buyOf, entryGain, collGain, fold, COLL_SORTS, collRows, collSets, fitText,
-    liveFrame, CARD_RATIO, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, browserName, camHelp,
+    liveFrame, CARD_RATIO, skewAngle, deskewDeg, scanKey, parseLoose, nameTries, scanVote, scanSure, liveStrips, localContrast, browserName, camHelp,
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,

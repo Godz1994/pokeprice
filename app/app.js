@@ -3,7 +3,7 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, localContrast, parseLoose, nameTries, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
   const API = 'https://api.tcgdex.net/v2';
   const APP_V = 'v36'; // uguale a CACHE in sw.js (controllato dai test)
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
@@ -444,7 +444,8 @@
   }
   // v26 (L4): si cerca per nome, per numero/totale ("025/165", anche con il nome) o per promo ("SVP 050");
   // nei risultati filtro per set e ordine (più recenti, prezzo, nome). Il prezzo si scarica solo se serve.
-  const sf = { set: '', sort: store.get('pp_ssort', 'new') };
+  const sf = { set: '', own: 'all', sort: store.get('pp_ssort', 'new') };
+  let redrawSearch = null; // v35: richiamato alla chiusura della scheda per riapplicare i filtri
   async function doSearch(q) {
     q = q.trim(); lastQ = q; store.set('pp_q', q);
     const res = $('#res'); const my = ++nav;
@@ -452,6 +453,7 @@
     const plan = searchPlan(q);
     if (plan.mode === 'hint') { res.innerHTML = `<div class="empty">Con il solo numero non so di che set è.<br>Scrivi anche il totale stampato sulla carta, es. <i>${esc(plan.num)}/165</i>,<br>oppure il nome: <i>Pikachu ${esc(plan.num)}</i>.</div>`; return; }
     res.innerHTML = skeleton('grid', 8, 'Cerco…');
+    redrawSearch = null;
     try {
       let list;
       if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60, strictName: true });
@@ -469,7 +471,7 @@
           : '<div class="empty">Nessuna carta trovata. Prova il nome in inglese o cambia lingua in alto.</div>';
         return;
       }
-      sf.set = '';
+      sf.set = ''; sf.own = 'all'; // il filtro possedimento non si salva: ogni ricerca ricomincia da Tutte
       const names = new Map((await getSets().catch(() => [])).map((x) => [x.id, x.name]));
       list.forEach((c) => { if (c.setName) names.set(setIdOf(c.id), c.setName); });
       if (my !== nav) return;
@@ -483,14 +485,21 @@
   function drawResults(res, list, names, my, byNum) {
     const sets = [...new Set(list.map((c) => setIdOf(c.id)))];
     if (!SEARCH_SORTS.some((o) => o.id === sf.sort)) sf.sort = 'new';
-    res.innerHTML = `${list.length > 1 ? `<div class="stools">${sets.length > 1 ? `<select id="rset" aria-label="Filtra per set"><option value="">Tutti i set (${sets.length})</option>${sets.map((id) => `<option value="${esc(id)}">${esc(names.get(id) || id)}</option>`).join('')}</select>` : ''}
-      <select id="rsort" aria-label="Ordina i risultati">${SEARCH_SORTS.map((o) => `<option value="${o.id}" ${o.id === sf.sort ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div>` : ''}<div id="rlist"></div>`;
+    const has = (id) => !!(coll[id] && Number(coll[id].qty) > 0);
+    res.innerHTML = `<div class="stools" style="flex-wrap:wrap">
+      ${sets.length > 1 ? `<select id="rset" aria-label="Filtra per set"><option value="">Tutti i set (${sets.length})</option>${sets.map((id) => `<option value="${esc(id)}">${esc(names.get(id) || id)}</option>`).join('')}</select>` : ''}
+      <div class="seg" id="sfown" role="group" aria-label="Filtra per possedimento"><button data-o="all">Tutte</button><button data-o="owned">Possedute</button><button data-o="missing">Mancanti</button></div>
+      <select id="rsort" aria-label="Ordina i risultati">${SEARCH_SORTS.map((o) => `<option value="${o.id}" ${o.id === sf.sort ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div><div id="rlist"></div>`;
+    const syncOwn = () => document.querySelectorAll('#sfown button').forEach((b) => {
+      const on = b.dataset.o === sf.own; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    });
+    syncOwn();
     let loaded = false;
     const draw = async () => {
       const el = $('#rlist'); if (!el || my !== nav) return;
       const byPrice = sf.sort.startsWith('price');
-      const L0 = searchRows(list, { set: sf.set }, null);
-      if (byPrice && !loaded) { // prezzi dei primi 60 risultati (gli altri restano in fondo)
+      const L0 = searchRows(list, { set: sf.set, own: sf.own, has }, null);
+      if (byPrice && !loaded) { // prezzi dei primi 60 risultati FILTRATI
         const need = L0.slice(0, 60).map((c) => c.id).filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
         if (need.length) {
           el.innerHTML = skeleton('grid', 8, 'Carico i prezzi…');
@@ -499,11 +508,18 @@
         }
         loaded = true;
       }
-      const L = searchRows(list, sf, priceOf);
-      const title = `${L.length} ${L.length === 1 ? 'carta' : 'carte'}${byNum ? ' con questo numero' : ''}${sf.set ? ` in ${names.get(sf.set) || sf.set}` : ''}`;
+      const L = searchRows(list, { set: sf.set, own: sf.own, sort: sf.sort, has }, priceOf);
+      const title = `${L.length} ${L.length === 1 ? 'carta' : 'carte'}${byNum ? ' con questo numero' : ''}${sf.set ? ` in ${names.get(sf.set) || sf.set}` : ''}${sf.own === 'owned' ? ' in Possedute' : sf.own === 'missing' ? ' mancanti' : ''}`;
+      if (!L.length && sf.own !== 'all') {
+        renderGrid($('#rlist'), [], { title, tile: searchTile });
+        const grid = $('#rlist .grid'); if (grid) grid.innerHTML = `<div class="empty">${sf.own === 'owned' ? 'Nessuna di queste carte è in collezione.' : 'Le hai già tutte.'}</div>`;
+        return;
+      }
       renderGrid($('#rlist'), L, { title, tile: searchTile });
     };
+    redrawSearch = draw;
     if ($('#rset')) $('#rset').onchange = (e) => { sf.set = e.target.value; loaded = false; draw(); };
+    if ($('#sfown')) $('#sfown').onclick = (e) => { const b = e.target.closest('button'); if (!b || sf.own === b.dataset.o) return; sf.own = b.dataset.o; loaded = false; syncOwn(); draw(); };
     if ($('#rsort')) $('#rsort').onchange = (e) => { sf.sort = e.target.value; store.set('pp_ssort', sf.sort); draw(); };
     draw();
   }
@@ -909,10 +925,15 @@
     if (tab === 'coll') viewColl();
     else if (tab === 'home') drawWishAlert();
     else if (tab === 'sets' && S && $('#sg')) { updStats(); drawGrid(); }
-    else if (tab === 'search') document.querySelectorAll('#res .card').forEach((el) => {
-      const q = coll[el.dataset.id]; el.classList.toggle('own', !!q); const b = el.querySelector('.badge'); if (b) b.remove();
-      if (q) el.insertAdjacentHTML('afterbegin', `<span class="badge">×${q.qty}</span>`);
-    });
+    else if (tab === 'search') {
+      // v35: aggiornare solo le tessere lascerebbe righe obsolete con Possedute/Mancanti: ridisegna coi filtri attivi.
+      // Con Tutte bastano i badge: ridisegnando si tornerebbe alle prime 60 carte dopo "Mostra altre".
+      if (redrawSearch && sf.own !== 'all') redrawSearch();
+      else document.querySelectorAll('#res .card').forEach((el) => {
+        const q = coll[el.dataset.id]; el.classList.toggle('own', !!q); const b = el.querySelector('.badge'); if (b) b.remove();
+        if (q) el.insertAdjacentHTML('afterbegin', `<span class="badge">×${q.qty}</span>`);
+      });
+    }
   }
   $('#sheet .bg').onclick = closeSheet;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !liveCtl && $('#sheet').classList.contains('open')) closeSheet(); });
@@ -1195,7 +1216,7 @@
   async function openLive(next) {
     if (liveCtl || !canLive()) return;
     const ov = document.createElement('div'); ov.className = 'live'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Inquadra la carta');
-    ov.innerHTML = `<video playsinline webkit-playsinline muted autoplay></video><div class="lmask"></div><div class="lframe"><i></i><i></i><i></i><i></i><span class="lnum">025/165</span></div>
+    ov.innerHTML = `<video playsinline webkit-playsinline muted autoplay></video><div class="lmask"></div><div class="lframe"><i></i><i></i><i></i><i></i><span class="lnum"></span></div>
       <div class="ltop"><p class="lhint" aria-live="polite">Avvio la fotocamera…</p><div class="lres" hidden></div></div>
       <div class="lalts" hidden></div><div class="lhelp" role="alert" hidden></div>
       <div class="lbar"><button class="btn sec small lx">Chiudi</button><button class="lshot" aria-label="Scatta e leggi la foto intera" disabled><span></span></button><div class="lr"><button class="btn sec small lquick" aria-pressed="false" aria-label="Aggiunta rapida">⚡ Rapida</button><button class="btn sec small ltorch" aria-label="Luce" hidden aria-pressed="false">💡</button></div></div>`;
@@ -1203,7 +1224,7 @@
     const q = (x) => ov.querySelector(x);
     const video = q('video'), fr = q('.lframe'), hint = q('.lhint'), shot = q('.lshot'), top = q('.ltop'), res = q('.lres'), alts = q('.lalts'), help = q('.lhelp'), quick = q('.lquick');
     video.muted = true; video.playsInline = true;
-    let stream = null, done = false, geo = null, run = 0, vote = null, cands = null, added = 0, asking = false, adding = false, fast = !!store.get('pp_squick', false), busy = false;
+    let stream = null, done = false, geo = null, run = 0, vote = null, cands = null, weak = new Set(), added = 0, asking = false, adding = false, fast = !!store.get('pp_squick', false), busy = false;
     const say = (m) => { if (hint.textContent !== m) hint.textContent = m; };
     const place = () => {
       const r = ov.getBoundingClientRect(), hb = top.getBoundingClientRect(), bb = q('.lbar').getBoundingClientRect();
@@ -1230,11 +1251,9 @@
       const h = helpOf(kind); clog('aiuto: ' + kind); say(kind === 'slow' ? 'Aspetto la fotocamera…' : kind === 'ocr' ? 'Lettore non disponibile' : 'Fotocamera ferma');
       help.innerHTML = `<b>${esc(h.title)}</b><ol>${h.steps.map((x) => `<li>${esc(x)}</li>`).join('')}</ol><div class="qacts"><button class="btn lretry">Riprova</button>${FOTO_INPUT('hshot', '📷 Scatta foto', true, 'sec')}${FOTO_INPUT('hpick', 'Scegli immagine', false, 'sec')}</div>`;
       help.hidden = false;
-      help.querySelector('.lretry').onclick = () => { vote = null; clearRes(); start(); };
+      help.querySelector('.lretry').onclick = () => { vote = null; weak.clear(); clearRes(); start(); };
       help.querySelectorAll('input').forEach((i) => (i.onchange = (e) => { const f = e.target.files[0]; if (!f) return; clog('foto ricevuta'); cands = null; close(); if (scanOnBlob) scanOnBlob(f, next); }));
     }
-    // Disegna una zona del video; k = ingrandimento (i numeri sono piccoli).
-    const grab = (z, width) => { const k = Math.min(3, Math.max(1, width / z.w)), c = mkCanvas(Math.round(z.w * k), Math.round(z.h * k)), cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(video, z.x, z.y, z.w, z.h, 0, 0, c.width, c.height); return c; };
     async function start() {
       const my = ++run; help.hidden = true; shot.disabled = true; closeStream(stream); stream = null;
       say('Avvio la fotocamera…'); clog('chiedo la fotocamera'); place();
@@ -1265,32 +1284,56 @@
       let w; say('Carico il lettore (solo la prima volta)…');
       try { w = await ocrWorker(); } catch (e) { clog('lettore: ' + (e.message || e)); if (my === run) { run++; closeStream(stream); stream = null; shot.disabled = true; showHelp('ocr'); } return; }
       if (my !== run) return;
-      say(IDLE); let since = Date.now(), reads = 0;
+      say(IDLE); let since = Date.now(), reads = 0, names = [], noName = new Set();
       while (my === run) {
         if (busy || !alts.hidden || document.hidden || !geo) { await sleep(200); since = Date.now(); continue; }
-        let txt = '';
-        try { txt = await ocrRead(w, grab(liveStrips(geo.src).num, 1500), '6'); } catch (e) { clog('lettura: ' + (e.message || e)); if (my !== run) return; dropWorker(); run++; closeStream(stream); stream = null; shot.disabled = true; showHelp('ocr'); return; }
-        if (my !== run) return;
-        const info = parseCollector(txt), key = scanKey(info); vote = scanVote(vote, key); reads++;
-        if (reads === 1) clog('prima lettura fatta');
-        if (vote.hit) { clog('letto ' + vote.hit); await found(my, w, info, vote.hit); since = Date.now(); }
-        else if (Date.now() - since > 9000) say(cands ? 'Pronto per la prossima carta' : 'Non leggo il numero: avvicina la carta, evita i riflessi o premi il pulsante tondo');
-        await sleep(80);
+        try {
+          const zs = liveStrips(geo.src), n = zs.num.length, info0 = parseLoose(await readZone(w, video, zs.num[reads % n], [1, 0.8, 1.3][Math.floor(reads / n) % 3])); // misure diverse a ogni giro
+          if (my !== run) return;
+          const info = info0 && await plausible(info0) ? info0 : null; vote = scanVote(vote, scanKey(info)); reads++;
+          if (reads === 1) clog('prima lettura fatta');
+          if (info) names = [];
+          if (vote.hit) { clog('letto ' + vote.hit); await found(my, w, info, vote.hit); since = Date.now(); names = []; }
+          else if (Date.now() - since > 2500 && reads % 4 === 0) {
+            // Il numero non si legge: si prova col nome (due letture uguali), poi la versione la sceglie chi ha la carta in mano
+            const tries = nameTries(await readZone(w, video, reads % 8 ? zs.name : zs.name2)); if (my !== run) return;
+            const seen = names.flat(); names = [...names, tries].slice(-4); let hit = false;
+            for (const nm of tries) if (seen.includes(nm) && !noName.has(nm)) { if (nm === lastName || await byName(my, nm)) { hit = nm !== lastName || !!cands; break; } noName.add(nm); if (my !== run) return; }
+            if (hit) { names = []; since = Date.now(); } else if (Date.now() - since > 8000 && !busy) say(cands ? 'Pronto per la prossima carta' : 'Non leggo la carta: avvicinala, evita i riflessi o premi il pulsante tondo');
+          }
+        } catch (e) { clog('lettura: ' + (e.message || e)); if (my !== run) return; dropWorker(); run++; closeStream(stream); stream = null; shot.disabled = true; showHelp('ocr'); return; }
+        await sleep(60);
       }
+    }
+    let lastName = '';
+    async function byName(my, nm) {
+      busy = true;
+      try {
+        const L = await lookupCard({ info: null, name: nm, text: nm, strictName: true, max: 24 }); if (my !== run || !L.length) return false;
+        if (cands && fold(cands[0].name).includes(nm)) { lastName = nm; return true; } // è la carta già mostrata
+        await getCard(L[0].id).catch(() => null); flushCards(); if (my !== run) return false;
+        clog('letto il nome ' + nm); lastName = nm; vote = { hist: [], last: '' }; show(L);
+        say(L.length > 1 ? 'Letto solo il nome: tocca “Altre” e scegli la tua' : 'Letto solo il nome: controlla e tocca ＋'); return true;
+      } catch { return false; } finally { busy = false; }
     }
     async function found(my, w, info, key) {
       busy = true; say(`Letto ${key}, cerco la carta…`);
       try {
-        let top1 = ''; try { top1 = await ocrRead(w, grab(liveStrips(geo.src).name, 1200), '6'); } catch {}
-        const L = await lookupCard({ info, name: guessName(top1), text: top1, strictName: false });
+        let top1 = ''; try { top1 = await readZone(w, video, liveStrips(geo.src).name); } catch {}
+        if (nameTries(top1).length === 0) try { top1 += '\n' + await readZone(w, video, liveStrips(geo.src).name2); } catch {}
+        const L = await lookupCard({ info, name: '', text: '', strictName: false }); // dal set più recente
+        L.sort((a, b) => { const s = (c) => { const v = nameScore(top1, c.name); return v >= 0.5 ? v : 0; }; return s(b) - s(a); });
         if (my !== run) return;
         // senza una carta con quel numero il ripiego per nome sarebbe un'ipotesi: meglio rileggere
         const ok = L.filter((c) => matchCardNum(c, info.num, info.prefix));
         if (!ok.length) { vote = { hist: [], last: '' }; clearRes(); say(`Nessuna carta ${key}: riprovo a leggere`); return; }
         await getCard(ok[0].id).catch(() => null); flushCards(); if (my !== run) return;
-        if (navigator.vibrate) try { navigator.vibrate(30); } catch {}
         const sure = scanSure(ok, top1);
-        show(ok, sure);
+        // Una lettura incerta già vista per questa carta non scalza quella sicura (niente avanti e indietro)
+        if (!sure && weak.has(key)) { say('Pronto per la prossima carta'); return; }
+        if (!sure) weak.add(key);
+        if (navigator.vibrate) try { navigator.vibrate(30); } catch {}
+        lastName = fold(ok[0].name); show(ok);
         if (fast && sure) await add(); else say(fast ? 'Non sono sicuro: controlla e tocca ＋' : 'È questa? Tocca ＋ per aggiungerla, o passa alla prossima');
       } catch (e) { if (my === run) { vote = { hist: [], last: '' }; say('Non riesco a cercarla: ' + (e.message || e)); } }
       finally { busy = false; }
@@ -1321,13 +1364,13 @@
     const drawQuick = () => { quick.setAttribute('aria-pressed', String(fast)); };
     quick.onclick = () => { fast = !fast; store.set('pp_squick', fast); drawQuick(); say(fast ? 'Aggiunta rapida attiva: se sono sicuro aggiungo da solo' : 'Aggiunta rapida spenta: confermi tu ogni carta'); };
     // Tocco sull'inquadratura: rilegge anche la stessa carta (per le copie doppie)
-    q('.lmask').onclick = fr.onclick = () => { if (!stream || busy) return; vote = { hist: [], last: '' }; say('Rileggo la carta…'); };
+    q('.lmask').onclick = fr.onclick = () => { if (!stream || busy) return; vote = { hist: [], last: '' }; weak.clear(); lastName = ''; say('Rileggo la carta…'); };
     liveCtl = close; drawQuick();
     addEventListener('resize', place); addEventListener('keydown', onKey); document.addEventListener('visibilitychange', onVis);
     q('.lx').onclick = close;
     shot.onclick = () => {
       if (!geo || !video.videoWidth) return; place(); clog('scatto');
-      const s = geo.src, c = grab(s, Math.min(1000, s.w * 2.5)); // ritagli piccoli ingranditi: aiuta l'OCR sul numero
+      const s = geo.src, c = grabZone(video, s, Math.max(s.w, Math.min(1000, s.w * 2.5))); // ritagli piccoli ingranditi: aiuta l'OCR sul numero
       ov.classList.add('flash'); shot.disabled = true; cands = null;
       c.toBlob((b) => { close(); if (b && scanOnBlob) { liveUsed = true; scanOnBlob(b, next); } }, 'image/jpeg', 0.92);
     };
@@ -1357,9 +1400,9 @@
     }
     return ocrP;
   }
-  function ocrRead(w, canvas, psm) { // una lettura alla volta
+  function ocrRead(w, canvas, psm, wl, ready) { // una lettura alla volta
     clearTimeout(ocrT); ocrT = setTimeout(() => { if (!liveCtl) dropWorker(); }, 90000);
-    const job = ocrChain.then(async () => { await w.setParameters({ tessedit_pageseg_mode: psm }); const r = await w.recognize(enhance(canvas)); return (r && r.data && r.data.text) || ''; });
+    const job = ocrChain.then(async () => { await w.setParameters({ tessedit_pageseg_mode: psm, tessedit_char_whitelist: wl ? '0123456789/ABCDEFGHIJKLMNOPQRSTUVWXYZ ' : '' }); const r = await w.recognize(ready ? canvas : enhance(canvas)); return (r && r.data && r.data.text) || ''; });
     ocrChain = job.catch(() => {}); return job;
   }
   // Aggiunge una copia dalla scansione (scanner continuo e risultati nella pagina)
@@ -1421,6 +1464,22 @@
     for (let i = 0; i < d.length; i += 4) { const g = Math.max(0, Math.min(255, ((d[i] - lo) * 255) / span)); d[i] = d[i + 1] = d[i + 2] = g; }
     x.putImageData(im, 0, 0); return c;
   }
+  // v36: contrasto locale per le zone piccole (numero e nome): vedi localContrast in lib.js
+  function sharpen(src) {
+    const c = mkCanvas(src.width, src.height), x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(src, 0, 0);
+    const im = x.getImageData(0, 0, c.width, c.height), d = im.data, g = new Uint8Array(c.width * c.height);
+    for (let i = 0, j = 0; j < g.length; i += 4, j++) g[j] = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    const o = localContrast(g, c.width, c.height); for (let i = 0, j = 0; j < o.length; i += 4, j++) d[i] = d[i + 1] = d[i + 2] = o[j];
+    x.putImageData(im, 0, 0); return c;
+  }
+  // Ritaglia una zona (video o foto) alla larghezza adatta al lettore
+  const grabZone = (src, z, width) => { const k = Math.min(4, Math.max(0.5, width / z.w)), c = mkCanvas(Math.max(1, Math.round(z.w * k)), Math.max(1, Math.round(z.h * k))), cx = c.getContext('2d'); cx.imageSmoothingQuality = 'high'; cx.drawImage(src, z.x, z.y, z.w, z.h, 0, 0, c.width, c.height); return c; };
+  const readZone = (w, src, z, scale = 1) => ocrRead(w, sharpen(grabZone(src, z, z.width * scale)), z.psm, z.wl, true);
+  // Totali stampati che esistono davvero: scarta letture come 051/196 o 030/2038. Se l'elenco set manca non si scarta nulla.
+  async function plausible(info) {
+    if (!info || info.kind !== 'num' || info.prefix) return !!info;
+    const sets = await getSets().catch(() => []); return !sets.length || sets.some((s) => s.cardCount && +s.cardCount.official === +info.total);
+  }
   async function readPhoto(file, status) {
     status('Preparo la foto…', 'prep');
     const pr = await prepImage(file);
@@ -1429,7 +1488,10 @@
     const w = await ocrWorker().catch((e) => { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); throw e; }), out = {};
     try {
       const step = async (k, psm, label) => { status(`Leggo ${label}…`, k); out[k] = await ocrRead(w, pr[k], psm); };
-      await step('bottom', '6', 'il numero');
+      // v36: prima le zone strette dello scanner (carta che riempie la foto), poi la fascia larga
+      const zs = liveStrips({ x: 0, y: 0, w: pr.full.width, h: pr.full.height }); status('Leggo il numero…', 'bottom');
+      for (const z of zs.num) { const t = await readZone(w, pr.full, z), inf = parseLoose(t); if (inf && inf.kind === 'num' && await plausible(inf)) { out.bottom = `${inf.prefix}${inf.num}/${inf.totalPrefix}${inf.total}`; break; } }
+      if (!out.bottom) await step('bottom', '6', 'il numero');
       await step('top', '6', 'il nome');
       if (!parseCollector(out.bottom)) await step('full', '3', 'la carta intera');
     } catch (e) { dropWorker(); throw e; } finally { const pv = $('#scanPrev'); if (pv) pv.classList.remove('reading'); }

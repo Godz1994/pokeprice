@@ -554,3 +554,5 @@ nav button{min-height:52px}
 .camhelp{margin:10px 0 2px;font-size:14px}.camhelp summary{cursor:pointer;min-height:44px;display:flex;align-items:center;text-decoration:underline;color:var(--muted,inherit)}
 @media (prefers-reduced-motion:no-preference){.lres.ok{animation:lok .5s ease-out}}
 @keyframes lok{0%{background:#1f7a4d;border-color:#3ddc97}100%{background:var(--panel)}}
+/* solo il contorno: la scritta copriva il numero vero della carta */
+.lnum{left:5%;bottom:2.5%;width:38%;height:6%;padding:0;background:none}
