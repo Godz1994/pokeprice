@@ -875,8 +875,12 @@
   ];
   // Filtra per set e ordina i risultati. priceOf(id) -> prezzo o null (senza prezzo sempre in fondo). Non cambia la lista data.
   function searchRows(list, o, priceOf) {
-    const set = o && o.set, sort = o && o.sort;
-    let L = (list || []).filter((c) => !set || setIdOf(c.id) === set);
+    const opt = o || {}, set = opt.set, sort = opt.sort;
+    // v35: Possedute = quantità > 0. Valori sconosciuti o has assente = Tutte.
+    const own = opt.own === 'owned' || opt.own === 'missing' ? opt.own : 'all';
+    const has = typeof opt.has === 'function' ? opt.has : null;
+    let L = (list || []).filter((c) => (!set || setIdOf(c.id) === set)
+      && (own === 'all' || !has || (own === 'owned' ? !!has(c.id) : !has(c.id))));
     if (sort === 'name') L = L.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'it'));
     else if (sort === 'price-desc' || sort === 'price-asc') {
       const k = sort === 'price-desc' ? -1 : 1, pr = (c) => { const p = priceOf ? priceOf(c.id) : null; return pos(p) ? p : null; };

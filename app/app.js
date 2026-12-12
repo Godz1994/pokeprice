@@ -443,7 +443,8 @@
   }
   // v26 (L4): si cerca per nome, per numero/totale ("025/165", anche con il nome) o per promo ("SVP 050");
   // nei risultati filtro per set e ordine (più recenti, prezzo, nome). Il prezzo si scarica solo se serve.
-  const sf = { set: '', sort: store.get('pp_ssort', 'new') };
+  const sf = { set: '', own: 'all', sort: store.get('pp_ssort', 'new') };
+  let redrawSearch = null; // v35: richiamato alla chiusura della scheda per riapplicare i filtri
   async function doSearch(q) {
     q = q.trim(); lastQ = q; store.set('pp_q', q);
     const res = $('#res'); const my = ++nav;
@@ -451,6 +452,7 @@
     const plan = searchPlan(q);
     if (plan.mode === 'hint') { res.innerHTML = `<div class="empty">Con il solo numero non so di che set è.<br>Scrivi anche il totale stampato sulla carta, es. <i>${esc(plan.num)}/165</i>,<br>oppure il nome: <i>Pikachu ${esc(plan.num)}</i>.</div>`; return; }
     res.innerHTML = skeleton('grid', 8, 'Cerco…');
+    redrawSearch = null;
     try {
       let list;
       if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60, strictName: true });
@@ -468,7 +470,7 @@
           : '<div class="empty">Nessuna carta trovata. Prova il nome in inglese o cambia lingua in alto.</div>';
         return;
       }
-      sf.set = '';
+      sf.set = ''; sf.own = 'all'; // il filtro possedimento non si salva: ogni ricerca ricomincia da Tutte
       const names = new Map((await getSets().catch(() => [])).map((x) => [x.id, x.name]));
       list.forEach((c) => { if (c.setName) names.set(setIdOf(c.id), c.setName); });
       if (my !== nav) return;
@@ -482,14 +484,21 @@
   function drawResults(res, list, names, my, byNum) {
     const sets = [...new Set(list.map((c) => setIdOf(c.id)))];
     if (!SEARCH_SORTS.some((o) => o.id === sf.sort)) sf.sort = 'new';
-    res.innerHTML = `${list.length > 1 ? `<div class="stools">${sets.length > 1 ? `<select id="rset" aria-label="Filtra per set"><option value="">Tutti i set (${sets.length})</option>${sets.map((id) => `<option value="${esc(id)}">${esc(names.get(id) || id)}</option>`).join('')}</select>` : ''}
-      <select id="rsort" aria-label="Ordina i risultati">${SEARCH_SORTS.map((o) => `<option value="${o.id}" ${o.id === sf.sort ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div>` : ''}<div id="rlist"></div>`;
+    const has = (id) => !!(coll[id] && Number(coll[id].qty) > 0);
+    res.innerHTML = `<div class="stools" style="flex-wrap:wrap">
+      ${sets.length > 1 ? `<select id="rset" aria-label="Filtra per set"><option value="">Tutti i set (${sets.length})</option>${sets.map((id) => `<option value="${esc(id)}">${esc(names.get(id) || id)}</option>`).join('')}</select>` : ''}
+      <div class="seg" id="sfown" role="group" aria-label="Filtra per possedimento"><button data-o="all">Tutte</button><button data-o="owned">Possedute</button><button data-o="missing">Mancanti</button></div>
+      <select id="rsort" aria-label="Ordina i risultati">${SEARCH_SORTS.map((o) => `<option value="${o.id}" ${o.id === sf.sort ? 'selected' : ''}>${o.label}</option>`).join('')}</select></div><div id="rlist"></div>`;
+    const syncOwn = () => document.querySelectorAll('#sfown button').forEach((b) => {
+      const on = b.dataset.o === sf.own; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on));
+    });
+    syncOwn();
     let loaded = false;
     const draw = async () => {
       const el = $('#rlist'); if (!el || my !== nav) return;
       const byPrice = sf.sort.startsWith('price');
-      const L0 = searchRows(list, { set: sf.set }, null);
-      if (byPrice && !loaded) { // prezzi dei primi 60 risultati (gli altri restano in fondo)
+      const L0 = searchRows(list, { set: sf.set, own: sf.own, has }, null);
+      if (byPrice && !loaded) { // prezzi dei primi 60 risultati FILTRATI
         const need = L0.slice(0, 60).map((c) => c.id).filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
         if (need.length) {
           el.innerHTML = skeleton('grid', 8, 'Carico i prezzi…');
@@ -498,11 +507,18 @@
         }
         loaded = true;
       }
-      const L = searchRows(list, sf, priceOf);
-      const title = `${L.length} ${L.length === 1 ? 'carta' : 'carte'}${byNum ? ' con questo numero' : ''}${sf.set ? ` in ${names.get(sf.set) || sf.set}` : ''}`;
+      const L = searchRows(list, { set: sf.set, own: sf.own, sort: sf.sort, has }, priceOf);
+      const title = `${L.length} ${L.length === 1 ? 'carta' : 'carte'}${byNum ? ' con questo numero' : ''}${sf.set ? ` in ${names.get(sf.set) || sf.set}` : ''}${sf.own === 'owned' ? ' in Possedute' : sf.own === 'missing' ? ' mancanti' : ''}`;
+      if (!L.length && sf.own !== 'all') {
+        renderGrid($('#rlist'), [], { title, tile: searchTile });
+        const grid = $('#rlist .grid'); if (grid) grid.innerHTML = `<div class="empty">${sf.own === 'owned' ? 'Nessuna di queste carte è in collezione.' : 'Le hai già tutte.'}</div>`;
+        return;
+      }
       renderGrid($('#rlist'), L, { title, tile: searchTile });
     };
+    redrawSearch = draw;
     if ($('#rset')) $('#rset').onchange = (e) => { sf.set = e.target.value; loaded = false; draw(); };
+    if ($('#sfown')) $('#sfown').onclick = (e) => { const b = e.target.closest('button'); if (!b || sf.own === b.dataset.o) return; sf.own = b.dataset.o; loaded = false; syncOwn(); draw(); };
     if ($('#rsort')) $('#rsort').onchange = (e) => { sf.sort = e.target.value; store.set('pp_ssort', sf.sort); draw(); };
     draw();
   }
@@ -908,10 +924,14 @@
     if (tab === 'coll') viewColl();
     else if (tab === 'home') drawWishAlert();
     else if (tab === 'sets' && S && $('#sg')) { updStats(); drawGrid(); }
-    else if (tab === 'search') document.querySelectorAll('#res .card').forEach((el) => {
-      const q = coll[el.dataset.id]; el.classList.toggle('own', !!q); const b = el.querySelector('.badge'); if (b) b.remove();
-      if (q) el.insertAdjacentHTML('afterbegin', `<span class="badge">×${q.qty}</span>`);
-    });
+    else if (tab === 'search') {
+      // v35: aggiornare solo le tessere lascerebbe righe obsolete con Possedute/Mancanti: ridisegna coi filtri attivi.
+      if (redrawSearch) redrawSearch();
+      else document.querySelectorAll('#res .card').forEach((el) => {
+        const q = coll[el.dataset.id]; el.classList.toggle('own', !!q); const b = el.querySelector('.badge'); if (b) b.remove();
+        if (q) el.insertAdjacentHTML('afterbegin', `<span class="badge">×${q.qty}</span>`);
+      });
+    }
   }
   $('#sheet .bg').onclick = closeSheet;
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !liveCtl && $('#sheet').classList.contains('open')) closeSheet(); });
