@@ -102,7 +102,7 @@ async function run(browser, base, png, label, opt) {
   }, SEED);
   const shot = async (n) => { if (SHOTS) await page.screenshot({ path: path.join(OUT, `${label}-${n}.png`) }); };
   const noHScroll = async (where) => { const w = await page.evaluate(() => [document.documentElement.scrollWidth, innerWidth]); assert(w[0] <= w[1] + 1, `${label} ${where}: scroll orizzontale ${w}`); };
-  const tab = async (t) => { await page.click(`nav [data-tab="${t}"]`); await page.waitForTimeout(250); };
+  const tab = async (t) => { if (await page.isVisible('#home')) { await page.click('#home'); await page.waitForTimeout(120); } if (t !== 'home') await page.click('.p-' + t); await page.waitForTimeout(250); }; // v38: si passa sempre dall'isola
 
   await page.goto(base + '/index.html'); await page.waitForSelector('#view *'); await page.waitForTimeout(600); await shot('home'); await noHScroll('home');
   // v37: Home fissa con l'isola a cubetti: niente carosello, disegno presente e fermo, cartelli dentro lo schermo e non sovrapposti
@@ -113,7 +113,7 @@ async function run(browser, base, png, label, opt) {
     return { still: a === d() && document.querySelector('#hx').getAnimations({ subtree: true }).length === 0, colors: s.size, n: R.length, out: R.some((r) => r[0] < 0 || r[2] > innerWidth), over: R.some((p, i) => R.some((q, j) => j > i && p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3])) }; });
   assert(isle.still && isle.colors > 100 && isle.n === 5 && !isle.out && !isle.over, 'isola in Home ' + JSON.stringify(isle));
   for (const [go, want] of [['search', 'search'], ['sets', 'sets'], ['scan', 'scan'], ['coll', 'coll'], ['spese', 'coll']]) { // ogni cartello porta al suo posto
-    await page.click('.p-' + go); await page.waitForTimeout(120); assert.strictEqual(await page.getAttribute('nav button.on', 'data-tab'), want, 'cartello ' + go);
+    await page.click('.p-' + go); await page.waitForTimeout(120); assert.strictEqual(({ Cerca: 'search', Set: 'sets', Scanner: 'scan', Collezione: 'coll' })[await page.textContent('#title')], want, 'cartello ' + go);
     if (want === 'coll') assert.strictEqual(await page.getAttribute('#cseg button.on', 'data-c'), go === 'spese' ? 'spese' : 'own', 'voce giusta per ' + go);
     if (go === 'spese') await page.click('#cseg [data-c="own"]'); await tab('home'); }
   // v25: promemoria backup in Home (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
@@ -205,7 +205,7 @@ async function run(browser, base, png, label, opt) {
   assert.deepStrictEqual(rr, ['button', '0', 'Rayquaza VMAX'], 'riga accessibile');
   await page.focus('#crows .row[data-id="swsh7-218"]'); await page.keyboard.press('Enter'); await page.waitForSelector('#cx');
   assert.strictEqual(await page.$eval('#cx', (b) => b.getAttribute('aria-label')), 'Chiudi', 'chiudi con etichetta');
-  const small = await page.$$eval('#pane button, nav button', (bs) => bs.filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'); const h = Math.max(r.height, parseFloat(a.height) || 0), w = Math.max(r.width, parseFloat(a.width) || 0); return h < 43.5 || (w < 43.5 && !b.closest('.conds')) ? (b.id || b.className || b.textContent.trim().slice(0, 20)) + ' ' + Math.round(w) + 'x' + Math.round(h) : null; }).filter(Boolean));
+  const small = await page.$$eval('#pane button, header button', (bs) => bs.filter((b) => b.offsetParent).map((b) => { const r = b.getBoundingClientRect(), a = getComputedStyle(b, '::after'); const h = Math.max(r.height, parseFloat(a.height) || 0), w = Math.max(r.width, parseFloat(a.width) || 0); return h < 43.5 || (w < 43.5 && !b.closest('.conds')) ? (b.id || b.className || b.textContent.trim().slice(0, 20)) + ' ' + Math.round(w) + 'x' + Math.round(h) : null; }).filter(Boolean));
   assert.deepStrictEqual(small, [], 'tocchi sotto 44px nella scheda');
   // v30 (L5): la scheda è un dialogo, prende il fuoco e si chiude con Esc
   assert.deepStrictEqual(await page.$eval('#pane', (p) => [p.getAttribute('role'), p.getAttribute('aria-modal'), document.activeElement === p || p.contains(document.activeElement)]), ['dialog', 'true', true], 'scheda come dialogo con il fuoco');
@@ -215,7 +215,7 @@ async function run(browser, base, png, label, opt) {
   await page.evaluate(() => { document.querySelector('#crows .row[data-id="swsh8-271"]').click(); document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); });
   await page.waitForTimeout(400);
   assert.strictEqual(await page.$eval('#sheet', (s) => s.classList.contains('open')), false, 'scheda chiusa durante il caricamento resta chiusa');
-  assert.strictEqual(await page.$eval('nav [data-tab="coll"]', (b) => b.getAttribute('aria-current')), 'page', 'scheda attiva annunciata');
+  assert.strictEqual(await page.textContent('#title'), 'Collezione', 'titolo della sezione');
   await shot('coll');
   await page.fill('#cq', 'gengar'); await page.waitForTimeout(100);
   assert.deepStrictEqual(await page.$$eval('#crows .row', (r) => r.map((x) => x.dataset.id)), ['swsh8-271'], 'ricerca nella collezione');
@@ -296,6 +296,54 @@ async function run(browser, base, png, label, opt) {
   const back = (await ls('pp_coll'))['swsh8-271']; assert(back.cond === 'LP' && back.buy === 150.5 && back.name === 'Gengar VMAX', 'carta rimessa com’era ' + JSON.stringify(back));
   page.once('dialog', (d) => d.accept()); await page.click('.srw'); await page.waitForSelector('#sx'); await page.click('#sx'); await page.waitForFunction(() => !document.querySelector('.srw'));
   await page.click('#cseg [data-c="own"]'); await page.waitForSelector('#crows .row');
+
+  // v38: si torna all'isola anche col gesto "indietro"; con una scheda aperta "indietro" chiude prima quella
+  assert.strictEqual(await page.locator('nav').count(), 0, 'niente barra in basso');
+  const goBack = async () => { await page.evaluate(() => history.back()); await page.waitForTimeout(300); };
+  await page.click('#crows .crow[data-id="swsh7-218"] .t'); await page.waitForSelector('#bui'); await goBack();
+  assert(!(await page.$eval('#sheet', (x) => x.classList.contains('open'))) && await page.textContent('#title') === 'Collezione', 'indietro chiude la scheda');
+  await goBack(); assert(await page.isVisible('.p-coll') && await page.isHidden('#home'), 'indietro torna all’isola');
+  await page.click('.p-sets'); await page.waitForSelector('#sl .set'); await page.click('#sl .set[data-id="sv08"]'); await page.waitForSelector('#sg .card'); await goBack(); await page.waitForSelector('#sl .set');
+  await page.click('#sl .set[data-id="sv08"]'); await page.waitForSelector('#sg .card'); await page.click('#home'); await page.waitForTimeout(300); assert(await page.isVisible('.p-coll'), 'da un set alla Home');
+  // dalla Home "indietro" chiude la scheda senza uscire dall'app; chiudendola con ✕ la cronologia torna pari
+  const sheetOpen = () => page.$eval('#sheet', (x) => x.classList.contains('open'));
+  for (const how of ['indietro', '✕']) {
+    await page.evaluate(() => window.__pp.openCard('swsh7-218')); await page.waitForSelector('#cx');
+    if (how === '✕') await page.click('#cx'); else await goBack();
+    await page.waitForTimeout(300); assert(!(await sheetOpen()) && await page.isVisible('.p-coll') && await page.evaluate(() => !(history.state && history.state.pp)), 'scheda dalla Home chiusa con ' + how);
+  }
+  // salti rapidi: set -> Home -> Collezione senza pause, poi indietro
+  await page.click('.p-sets'); await page.waitForSelector('#sl .set'); await page.click('#sl .set[data-id="sv08"]'); await page.waitForSelector('#sg .card');
+  await page.evaluate(() => { document.querySelector('#home').click(); document.querySelector('.p-coll').click(); }); await page.waitForTimeout(400);
+  assert.deepStrictEqual([await page.textContent('#title'), await page.evaluate(() => history.state.pp)], ['Collezione', 'coll'], 'salti rapidi');
+  await goBack(); assert(await page.isVisible('.p-coll') && await page.isHidden('#home'), 'dopo i salti rapidi indietro torna all’isola');
+  await page.click('.p-coll'); await page.waitForSelector('#crows .crow');
+  await page.reload(); await page.waitForSelector('#crows .crow'); assert.strictEqual(await page.textContent('#title'), 'Collezione', 'ricaricando si resta nella sezione');
+  // v38: modifica nella riga
+  const R = (id) => '#crows .crow[data-id="' + id + '"]', C = async (id) => (await ls('pp_coll'))[id];
+  await page.click(R('sv08-025') + ' [data-a="inc"]'); assert((await C('sv08-025')).qty === 4 && (await C('sv08-025')).v.normal === 3, 'più una copia nella riga');
+  await page.click(R('sv08-025') + ' [data-a="dec"]'); assert((await C('sv08-025')).qty === 3, 'meno una copia');
+  await page.click(R('sv08-025') + ' [data-a="edit"]'); await page.waitForSelector('.redit'); await page.waitForTimeout(150); await shot('modifica'); await noHScroll('modifica');
+  await page.click('.redit [data-a="var"][data-v="reverse"][data-d="1"]'); assert((await C('sv08-025')).v.reverse === 2 && (await C('sv08-025')).qty === 4, 'variante nella riga');
+  await page.click('.redit [data-a="cond"][data-c="EX"]'); assert((await C('sv08-025')).cond === 'EX', 'condizione nella riga');
+  await page.fill('.redit input', '3,25'); await page.press('.redit input', 'Enter'); await page.waitForTimeout(100); assert((await C('sv08-025')).buy === 3.25, 'prezzo pagato nella riga');
+  await page.waitForTimeout(350); await page.fill('.redit input', '3,50'); await page.click(R('sv08-025') + ' [data-a="inc"]'); await page.waitForTimeout(350);
+  assert((await C('sv08-025')).buy === 3.5 && (await C('sv08-025')).qty === 5, 'prezzo e tocco subito dopo: valgono tutti e due');
+  const before38 = await C('sv08-025');
+  await page.click('.redit [data-a="del"]'); await page.waitForTimeout(150); assert(!(await C('sv08-025')) && await page.locator(R('sv08-025')).count() === 0, 'tolta');
+  await page.click('#toast button'); await page.waitForSelector(R('sv08-025')); assert.deepStrictEqual(await C('sv08-025'), before38, 'Annulla rimette tutto');
+  // v38: aggiungi carte per nome e da un set, senza uscire dalla Collezione
+  await page.click('#cadd'); await page.waitForSelector('.asets button'); await page.waitForTimeout(300); await shot('aggiungi'); await page.fill('#aq', 'pikachu'); await page.waitForSelector('.acard');
+  assert.deepStrictEqual(await page.$$eval('.acard', (r) => r.map((x) => x.dataset.id)), ['sv08-238'], 'solo quelle che non ho');
+  await page.click('.acard[data-id="sv08-238"]'); await page.click('.acard[data-id="sv08-238"] [data-d="1"]'); assert(/2 carte aggiunte/.test(await page.textContent('#an')), 'conteggio'); 
+  assert((await C('sv08-238')).qty === 2 && (await C('sv08-238')).setName === 'Surging Sparks' && (await C('sv08-238')).name === 'Pikachu ex', 'aggiunta con nome e set ' + JSON.stringify(await C('sv08-238')));
+  await page.click('.acard[data-id="sv08-238"] [data-d="-1"]'); await page.click('.acard[data-id="sv08-238"] [data-d="-1"]'); assert(!(await C('sv08-238')), 'tolta dal pannello');
+  await page.fill('#aq', ''); await page.selectOption('#aset', 'swsh7'); await page.waitForFunction(() => document.querySelectorAll('.acard').length > 5); assert(await page.locator('.acard[data-id="swsh7-218"]').count() === 0, 'nel set solo le mancanti');
+  await page.click('.acard[data-id="swsh7-001"]'); await page.waitForTimeout(200); await shot('aggiungi-set'); await noHScroll('aggiungi');
+  await page.uncheck('#am'); await page.waitForSelector('.acard[data-id="swsh7-218"] .stp'); await page.check('#am');
+  await page.click('#ad'); await page.waitForSelector(R('swsh7-001'));
+  await page.click(R('swsh7-001') + ' [data-a="dec"]'); await page.waitForTimeout(150); assert(!(await C('swsh7-001')), 'l’ultima copia tolta dalla riga');
+  await page.evaluate((e) => { const c = window.__pp.coll; c['sv08-025'] = e; localStorage.setItem('pp_coll', JSON.stringify(c)); }, cs['sv08-025']); // com'era, per le prove che seguono
 
   // v25: Backup -> Salva backup: menu Condividi su telefono, file scaricato su computer; poi "Ultimo backup oggi"
   await page.click('#cseg [data-c="backup"]'); await page.waitForSelector('#bstat');
@@ -387,7 +435,7 @@ async function run(browser, base, png, label, opt) {
   await page.keyboard.press('Escape'); await page.waitForSelector('.live', { state: 'detached' }); assert.strictEqual(await page.evaluate(() => window.__vivi()), 0, 'fotocamera spenta con Esc');
   await page.click('#camHelp summary'); assert(await page.isVisible('#camDiag'), 'diagnosi disponibile'); await noHScroll('aiuto fotocamera'); await shot('scan-aiuto');
   const p2 = await ctx.newPage(); await p2.goto(insecure + '/index.html'); await p2.waitForSelector('#view *');
-  await p2.click('nav [data-tab="scan"]'); await p2.waitForSelector('.nolive');
+  await p2.click('.p-scan'); await p2.waitForSelector('.nolive');
   assert(/indirizzo https/.test(await p2.textContent('.nolive')) && await p2.locator('#live').count() === 0 && await p2.locator('#shot').count() === 1, 'spiegazione senza https');
   await p2.close();
   await tab('home'); await page.waitForTimeout(300);

@@ -5,7 +5,7 @@
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
     parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, localContrast, parseLoose, nameTries, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText, parseAmount, cleanSale, cleanSales, saleGain, takeCopies, giveBack, spendTotals, salesRows, salesCSV } = P;
   const API = 'https://api.tcgdex.net/v2';
-  const APP_V = 'v37'; // uguale a CACHE in sw.js (controllato dai test)
+  const APP_V = 'v38'; // uguale a CACHE in sw.js (controllato dai test)
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -42,7 +42,8 @@
 
   /* ---------- utilità ---------- */
   let toastT;
-  function toast(msg) { const t = $('#toast'); t.textContent = msg; t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => (t.style.display = 'none'), 2600); }
+  // v38: act = { label, fn } aggiunge un pulsante (es. Annulla) e lascia più tempo
+  function toast(msg, act) { const t = $('#toast'); t.textContent = msg; if (act) { const b = document.createElement('button'); b.textContent = act.label; b.onclick = () => { t.style.display = 'none'; act.fn(); }; t.append(b); } t.style.display = 'block'; clearTimeout(toastT); toastT = setTimeout(() => (t.style.display = 'none'), act ? 6000 : 2600); }
   async function copyText(t) {
     try { await navigator.clipboard.writeText(t); return true; }
     catch {
@@ -272,13 +273,42 @@
 
   /* ---------- navigazione ---------- */
   const view = $('#view');
-  function setTab(t) {
-    tab = t; nav++;
-    document.querySelectorAll('nav button').forEach((b) => { b.classList.toggle('on', b.dataset.tab === t); if (b.dataset.tab === t) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+  const TITLES = { search: 'Cerca', sets: 'Set', scan: 'Scanner', coll: 'Collezione' };
+  function setHead(t) { tab = t; $('#home').hidden = t === 'home'; $('#title').innerHTML = t === 'home' ? 'Poké<span>Price</span>' : TITLES[t]; }
+  function setTab(t, pop) {
+    const top = t === 'home'; setHead(t); nav++; openEd = null;
     ({ home: viewHome, search: viewSearch, sets: viewSets, scan: viewScan, coll: viewColl })[t]();
     window.scrollTo(0, 0);
-    enter(t !== 'home');
+    enter(!top);
+    if (!pop) step(top ? null : { pp: t, d: 1 });
   }
+  // v38: senza barra in basso si torna all'isola col pulsante in alto o col gesto/tasto "indietro" del telefono.
+  // Profondità nella cronologia: 0 = Home, 1 = sezione (o una scheda aperta dalla Home), 2 = un set aperto.
+  // here = dove si è; cur = profondità della voce attuale del browser. Un salto indietro finisce dopo un attimo:
+  // finché è in corso (busy) non si tocca la cronologia, poi la si rimette pari.
+  let here = null, cur = 0, busy = false;
+  function step(to) { here = to; if (!busy) syncHist(); }
+  function syncHist() {
+    const d = here ? here.d : 0;
+    try {
+      if (d < cur) { busy = true; history.go(d - cur); cur = d; return; }
+      if (d === cur) { history.replaceState(here, ''); return; }
+      if (d - cur > 1) history.pushState({ pp: 'sets', d: 1 }, '');
+      history.pushState(here, ''); cur = d;
+    } catch { busy = false; }
+  }
+  addEventListener('popstate', (e) => {
+    const st = e.state && e.state.pp ? e.state : null;
+    if (busy) { busy = false; syncHist(); return; }
+    cur = st ? st.d : 0;
+    const over = liveCtl || ($('#sheet').classList.contains('open') ? closeSheet : null);
+    if (over) { // "indietro" chiude prima ciò che è aperto sopra e si resta nella sezione
+      if (here && here.pp === 'home') here = null;
+      over(); syncHist(); return;
+    }
+    here = st;
+    if (here && here.pp === 'set') openSet(here.id, true); else setTab(here ? here.pp : 'home', true);
+  });
   // v14: entrata morbida della pagina. Spenta con "riduci movimento".
   function enter(fade) {
     view.classList.remove('vin');
@@ -326,8 +356,8 @@
   function drawTown() {
     const box = $('#town'); if (!box) return;
     const w = box.clientWidth, big = w >= 900, mode = PPTown.modeAt(new Date().getHours());
-    const m = big ? { ...PPTown.fit(w, Math.min(680, Math.max(500, innerHeight - 170)), { x: 0.67, wide: 0.62, sky: 56, foot: 60 }), clouds: [[0.1, 0.1], [0.94, 0.16], [0.36, 0.72], [0.95, 0.74]] }
-      : PPTown.fit(w, Math.max(300, innerHeight * 0.56), { wide: w > 600 ? 0.9 : 1.1 });
+    const m = big ? { ...PPTown.fit(w, Math.min(680, Math.max(500, innerHeight - 110)), { x: 0.67, wide: 0.62, sky: 56, foot: 60 }), clouds: [[0.1, 0.1], [0.94, 0.16], [0.36, 0.72], [0.95, 0.74]] }
+      : PPTown.fit(w, Math.max(300, innerHeight * 0.6), { wide: w > 600 ? 0.9 : 1.1 });
     const key = [w, m.h, mode].join();
     if (key !== townKey) { townCv = document.createElement('canvas'); townCv.setAttribute('aria-hidden', 'true'); PPTown.draw(townCv, m, mode); townKey = key; } // si ridisegna solo se cambiano misure o luce
     box.className = 'town ' + mode; box.style.height = m.h + 'px';
@@ -389,13 +419,7 @@
     res.innerHTML = skeleton('grid', 8, 'Cerco…');
     redrawSearch = null;
     try {
-      let list;
-      if (plan.mode === 'num') list = await lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60, strictName: true });
-      else {
-        list = await jget('/cards?name=' + encodeURIComponent(plan.name));
-        if (plan.num) list = list.filter((c) => sameNum(c.localId, plan.num));
-        list = list.slice().reverse(); // le più recenti prima
-      }
+      const list = await findCards(plan);
       if (my !== nav) return;
       if (!list.length) {
         res.innerHTML = plan.mode === 'num' && plan.info.kind === 'num' && plan.info.prefix && !plan.name
@@ -496,7 +520,8 @@
 
   /* ---------- Singolo set: spunta rapida, mancanti, prezzi ---------- */
   let S = null;
-  async function openSet(id) {
+  async function openSet(id, pop) {
+    setHead('sets'); if (!pop) step({ pp: 'set', id, d: 2 });
     view.innerHTML = '<div class="summary"><i class="skb"></i><i class="skb sm"></i><div class="bar"></div></div>' + skeleton('grid', 12, 'Carico il set…');
     const my = ++nav;
     try {
@@ -592,7 +617,7 @@
 
   /* ---------- Collezione ---------- */
   let ctab = store.get('pp_ctab', 'own');
-  let statsOpen = false;
+  let statsOpen = false, sumOpen = false;
   const cf = { q: '', set: '', sort: store.get('pp_csort', 'value') }; // v24: ricerca/filtro/ordine in Possedute
   function viewColl() {
     view.innerHTML = `<div class="seg" id="cseg"><button data-c="own">Possedute</button><button data-c="wish">Desideri</button><button data-c="spese">Spese</button><button data-c="backup">Backup</button></div><div id="cbody"></div>`;
@@ -602,14 +627,14 @@
   }
   async function collOwn() {
     const ids = Object.keys(coll); const body = $('#cbody');
-    if (!ids.length) { body.innerHTML = '<div class="empty">La collezione è vuota.<br>Apri un set da “Set” e tocca le carte che hai.</div>'; return; }
+    if (!ids.length) { body.innerHTML = '<div class="empty"><p>La collezione è vuota.</p><button class="btn" id="cadd">＋ Aggiungi carte</button></div>'; $('#cadd').onclick = () => openAdd(); return; }
     const my = nav;
     const nm = (id) => (cards[id] && cards[id].name) || coll[id].name || id;
     const stale = ids.filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
     const staleSet = new Set(stale); let first = true, isLoading = true;
     // v24: riepilogo, strumenti (ricerca/set/ordine) e righe in tre parti, così scrivere nella ricerca non perde il fuoco
-    body.innerHTML = '<div class="safe"></div><div id="csum"></div><div id="cstat"></div><div id="ctools"></div><div id="crows"></div>';
-    drawNudges();
+    body.innerHTML = '<div id="csum"></div><button class="btn cadd" id="cadd">＋ Aggiungi carte</button><div id="ctools"></div><div id="crows"></div><div id="cstat"></div><div class="safe"></div>';
+    $('#cadd').onclick = () => openAdd(); drawNudges();
     let offline = false; // v25 (P2): senza rete si usano gli ultimi prezzi salvati, con la loro data
     const setOf = (id) => (cards[id] && cards[id].setName) || coll[id].setName || '';
     if (!COLL_SORTS.some((o) => o.id === cf.sort)) cf.sort = 'value';
@@ -624,21 +649,59 @@
       if ($('#cset')) $('#cset').onchange = (e) => { cf.set = e.target.value; drawRows(isLoading); };
       $('#csort').onchange = (e) => { cf.sort = e.target.value; store.set('pp_csort', cf.sort); drawRows(isLoading); };
     };
+    const rowHtml = (id, loading) => {
+      const e = coll[id], c = cards[id] || e, vv = valOf(id), p = vv !== null && e.qty ? vv / e.qty : null, g = entryGain(e, vv);
+      return `<div class="row crow" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc(setOf(id) || id)} · ×${e.qty}${variantText(e) ? `<span class="vt">${esc(variantText(e))}</span>` : ''}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${vv !== null ? fmtEUR(vv) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + (variantText(e) ? ' media' : ' cad.') : loading && staleSet.has(id) ? '…' : 'no prezzo'}</div>${g ? `<div class="small gn ${g.gain >= 0 ? 'up' : 'down'}">${g.gain >= 0 ? '+' : '−'}${fmtEUR(Math.abs(g.gain))}</div>` : ''}</div>${editBar(id, e)}</div>${openEd === id ? editBox(id, e) : ''}`;
+    };
     const drawRows = (loading) => {
-      const el = $('#crows'); if (!el) return;
+      const el = $('#crows'), f = document.activeElement; if (!el) return;
+      if (el.contains(f) && f.matches('.redit input')) { // sta scrivendo il prezzo: si aspetta che finisca
+        f.addEventListener('blur', () => setTimeout(() => { if (document.contains(el)) drawRows(isLoading); }, 300), { once: true }); return;
+      }
       const info = (id) => { const v = valOf(id), g = entryGain(coll[id], v); return { name: nm(id), setName: setOf(id), value: v, gain: g ? g.gain : null }; };
       const list = collRows(ids, cf, info), filtered = list.length !== ids.length;
       const sub = { value: 'dalla più preziosa', gain: 'dal guadagno più alto', name: 'in ordine alfabetico', set: 'per set e numero' }[cf.sort];
       el.innerHTML = `<div class="lh">${filtered ? `${list.length} di ${ids.length} carte` : 'Le tue carte'}<span>${sub}</span></div>
         ${list.length ? list.map((id) => {
-          const e = coll[id], c = cards[id] || e, vv = valOf(id), p = vv !== null && e.qty ? vv / e.qty : null, g = entryGain(e, vv);
-          return `<div class="row" data-id="${esc(id)}">${img(c, 'low', id)}<div class="t"><b>${esc(nm(id))}</b><span class="muted small">${esc(setOf(id) || id)} · ×${e.qty}${variantText(e) ? `<span class="vt">${esc(variantText(e))}</span>` : ''}</span></div><div class="p${loading && staleSet.has(id) ? ' ld' : ''}"><b>${vv !== null ? fmtEUR(vv) : '—'}</b> ${condTag(e)}<div class="muted small">${p !== null ? fmtEUR(p) + (variantText(e) ? ' media' : ' cad.') : loading && staleSet.has(id) ? '…' : 'no prezzo'}</div>${g ? `<div class="small gn ${g.gain >= 0 ? 'up' : 'down'}">${g.gain >= 0 ? '+' : '−'}${fmtEUR(Math.abs(g.gain))}</div>` : ''}</div></div>`;
-        }).join('') : `<div class="empty">Nessuna carta trovata${cf.q ? ` per “${esc(cf.q)}”` : ''}${cf.set ? ` in ${esc(cf.set)}` : ''}.</div>`}`;
-      el.querySelectorAll('.row').forEach((r) => (r.onclick = () => openCard(r.dataset.id)));
+          return rowHtml(id, loading);
+        }).join('') : `<div class="empty">Nessuna carta trovata${cf.q ? ` per “${esc(cf.q)}”` : ''}${cf.set ? ` in ${esc(cf.set)}` : ''}.</div>${cf.q.trim() ? `<button class="btn sec" id="cnew" style="width:100%">Cerca “${esc(cf.q.trim())}” tra tutte le carte e aggiungila</button>` : ''}`}`;
+      if ($('#cnew')) $('#cnew').onclick = () => openAdd(cf.q.trim());
+      bindRows(el);
     };
-    const draw = (loading) => {
-      if (my !== nav || tab !== 'coll' || ctab !== 'own') return;
-      isLoading = loading;
+    // v38: copie, condizione e prezzo pagato si cambiano nella riga, che resta dov'è (l'elenco si riordina alla prossima apertura)
+    const redraw = (id) => {
+      const r = [...document.querySelectorAll('#crows .crow')].find((x) => x.dataset.id === id); if (!r) return;
+      if (r.nextElementSibling && r.nextElementSibling.classList.contains('redit')) r.nextElementSibling.remove();
+      r.outerHTML = rowHtml(id, isLoading); drawSum(isLoading);
+    };
+    const change = (id, e) => {
+      const old = coll[id];
+      if (e) { coll[id] = e; saveColl(); redraw(id); return; }
+      const name = nm(id); delete coll[id]; saveColl(); openEd = null; viewColl();
+      toast(`${name} tolta`, { label: 'Annulla', fn: () => { coll[id] = coll[id] ? giveBack(coll[id], old, old) : old; saveColl(); if (tab === 'coll') viewColl(); } });
+    };
+    const bindRows = (el) => {
+      el.onclick = (ev) => {
+        const box = ev.target.closest('.crow,.redit'); if (!box) return; const id = box.dataset.id, e = coll[id]; if (!e) return;
+        const b = ev.target.closest('button'), act = b && b.dataset.a;
+        if (act === 'inc') change(id, addOne(id));
+        else if (act === 'dec') change(id, takeCopies(e, 1).left);
+        else if (act === 'edit') { const prev = openEd; openEd = prev === id ? null : id; if (prev && prev !== id && coll[prev]) redraw(prev); redraw(id); }
+        else if (act === 'var') change(id, setVariantQty(e, b.dataset.v, variantQty(e)[b.dataset.v] + +b.dataset.d));
+        else if (act === 'cond') change(id, { ...e, cond: b.dataset.c });
+        else if (act === 'sell') openSale({ id });
+        else if (act === 'del') change(id, null);
+        else if (act === 'info' || (box.classList.contains('crow') && !ev.target.closest('.ebar'))) openCard(id);
+      };
+      el.onchange = (ev) => {
+        const i = ev.target.closest('.redit input'); if (!i) return; const id = i.closest('.redit').dataset.id, raw = i.value.trim(), v = parseEUR(raw);
+        if (raw && v === null) { i.classList.add('bad'); toast('Importo non valido: scrivi per esempio 4,50'); return; }
+        const e = { ...coll[id] }; if (v === null) delete e.buy; else e.buy = v;
+        coll[id] = e; saveColl(); setTimeout(() => { if (coll[id]) redraw(id); }, 300); // dopo: se ha toccato un pulsante, il tocco deve arrivare
+      };
+      el.onkeydown = (ev) => { if (ev.key === 'Enter' && ev.target.matches('.redit input')) ev.target.blur(); };
+    };
+    const drawSum = (loading) => {
       const t = totalValue(coll, cards);
       const gs = collGain(coll, valOf);
       const days = Object.keys(hist).sort();
@@ -650,15 +713,21 @@
       const off = offline && when ? `<div class="offl">${ico('bell')}<span><b>${navigator.onLine === false ? 'Sei senza rete.' : 'Non riesco a scaricare i prezzi.'}</b> Valori calcolati con gli ultimi prezzi salvati (del ${esc(when)}).</span></div>` : '';
       const summary = `${off}<div class="summary"><div class="muted small">Valore stimato (Cardmarket, trend)${when && !loading ? ` · <span class="pday${old ? ' old' : ''}">prezzi del ${esc(when)}</span>` : ''}</div><div class="big">${loading && stale.length && !t.total ? '<i class="skb bigsk"></i>' : fmtEUR(t.total)}</div>
         <div class="small muted">${t.copies} carte · ${ids.length} diverse${t.missing && !(loading && stale.length) ? ` · ${t.missing} senza prezzo` : ''}${loading && stale.length ? ' · <span class="upd">aggiorno i prezzi</span>' : ''}</div>
+        <details class="smore"${sumOpen ? ' open' : ''}><summary>Andamento e guadagno${gs.n ? ` <b class="${gs.gain >= 0 ? 'up' : 'down'}">${gs.gain >= 0 ? '+' : '−'}${fmtEUR(Math.abs(gs.gain))}</b>` : ''}</summary>
         ${days.length > 1 ? `<div style="margin-top:8px">${spark(days.map((k) => hist[k]), 300, 46)}<div class="small muted">Dal ${esc(days[0])}: <span class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</span></div></div>` : '<div class="small muted" style="margin-top:6px">Lo storico del valore si costruisce giorno dopo giorno, aprendo l’app.</div>'}
         ${mv.up.length || mv.down.length ? `<div class="mv"><div><b class="up">Salgono (vs 30g)</b>${mv.up.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div><div><b class="down">Scendono (vs 30g)</b>${mv.down.map((m) => `${esc(m.name)} ${fmtPct(m.d)}`).join('<br>') || '—'}</div></div><div class="muted small">Solo carte da 1 € in su.</div>` : ''}
         ${gs.n ? `<div class="gain"><div class="small muted">Rispetto a quanto hai pagato${gs.n < ids.length ? ` (${gs.n} ${gs.n === 1 ? 'carta' : 'carte'} su ${ids.length})` : ''}</div>
           <div><span class="muted small">Speso</span> <b>${fmtEUR(gs.cost)}</b> · <span class="muted small">ora</span> <b>${fmtEUR(gs.value)}</b> · <b class="${gs.gain >= 0 ? 'up' : 'down'}">${gs.gain >= 0 ? '+' : '−'}${fmtEUR(Math.abs(gs.gain))} (${fmtPct(gs.pct)})</b></div></div>`
-          : '<div class="small muted" style="margin-top:6px">Apri una carta e scrivi quanto l’hai pagata per vedere guadagno o perdita.</div>'}
-        <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></div>`;
+          : '<div class="small muted" style="margin-top:6px">Tocca Modifica su una carta e scrivi quanto l’hai pagata per vedere guadagno o perdita.</div>'}
+        <div style="margin-top:10px"><button class="btn sec small" id="csv">Esporta CSV</button></div></details></div>`;
       $('#csum').innerHTML = summary;
-      $('#csv').onclick = exportCSV;
+      $('#csv').onclick = exportCSV; $('.smore').ontoggle = (e) => { sumOpen = e.target.open; };
       drawStats(loading);
+    };
+    const draw = (loading) => {
+      if (my !== nav || tab !== 'coll' || ctab !== 'own') return;
+      isLoading = loading;
+      drawSum(loading);
       if (first) drawTools();
       drawRows(loading);
       if (first) { first = false; rowsIn($('#crows')); }
@@ -691,6 +760,89 @@
       store.set('pp_hist', hist); draw(false);
     }
     if (r.fail && !offline) toast(`${r.fail} carte senza risposta`);
+  }
+  /* ---------- v38: modifica nella riga e pannello "Aggiungi carte" ---------- */
+  let openEd = null; // carta con il riquadro di modifica aperto
+  const varsOf = (id) => variantList(cards[id] && cards[id].variants, coll[id]);
+  // Una copia in più: variante Normale, o la prima che esiste per quella carta
+  function addOne(id, info) {
+    const c = cards[id], vl = variantList(c && c.variants, coll[id]), k = vl[0] || 'normal', e = coll[id] || { ...(info || {}) };
+    return setVariantQty(e, k, variantQty(coll[id])[k] + 1);
+  }
+  const editBar = (id, e) => `<div class="ebar"><div class="stp"><button data-a="dec" aria-label="Togli una copia">−</button><b>${e.qty}</b><button data-a="inc" aria-label="Aggiungi una copia">+</button></div><button class="elink" data-a="edit" aria-expanded="${openEd === id}">${openEd === id ? 'Chiudi' : 'Modifica'}</button></div>`;
+  function editBox(id, e) {
+    const vl = varsOf(id), q = variantQty(e);
+    return `<div class="redit" data-id="${esc(id)}">
+      ${vl.length ? `<div class="el">Copie per variante</div>${vl.map((k) => `<div class="ev"><span>${esc(variantLabel(k, cards[id] && cards[id].variants))}</span><div class="stp"><button data-a="var" data-v="${k}" data-d="-1" aria-label="Togli una copia ${esc(variantLabel(k, cards[id] && cards[id].variants))}" ${q[k] ? '' : 'disabled'}>−</button><b>${q[k]}</b><button data-a="var" data-v="${k}" data-d="1" aria-label="Aggiungi una copia ${esc(variantLabel(k, cards[id] && cards[id].variants))}">+</button></div></div>`).join('')}` : ''}
+      <div class="el">Condizione: ${esc(condLabel(condOf(e)))}</div><div class="conds">${CONDITIONS.map((k) => `<button data-a="cond" data-c="${k.id}" class="cond c-${k.id} ${condOf(e) === k.id ? 'on' : ''}" aria-pressed="${condOf(e) === k.id}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
+      <label class="el">Pagata, a copia<span class="pin"><span>€</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="0,00" value="${eurIn(buyOf(e))}"></span></label>
+      <div class="tools"><button class="btn sec small" data-a="info">Prezzi e dettagli</button><button class="btn sec small" data-a="sell">L’ho venduta</button><button class="btn sec small del" data-a="del">Togli dalla collezione</button></div></div>`;
+  }
+  // Pannello per aggiungere: si cerca per nome/numero oppure si sceglie un set e si toccano le carte, quante se ne vuole, senza uscire.
+  const af = { set: '', miss: true };
+  let addSeq = 0;
+  async function findCards(plan) {
+    if (plan.mode === 'num') return lookupCard({ info: plan.info, name: plan.name, text: plan.name || '', max: 60, strictName: true });
+    const list = await jget('/cards?name=' + encodeURIComponent(plan.name));
+    return (plan.num ? list.filter((c) => sameNum(c.localId, plan.num)) : list).slice().reverse(); // le più recenti prima
+  }
+  async function openAdd(q = '') {
+    cardSeq++; af.set = ''; let added = 0, sets = [], timer = 0;
+    openSheet(`<div class="addp"><button class="x" id="cx" aria-label="Chiudi">✕</button><h3 class="sh3">Aggiungi carte</h3>
+      <input id="aq" type="search" class="filter" placeholder="Nome o numero, es. Pikachu o 025/165" aria-label="Cerca una carta da aggiungere" autocomplete="off" value="${esc(q)}">
+      <select id="aset" aria-label="Scegli un set"><option value="">Tutti i set</option></select>
+      <label class="ptodo" id="aml"><input type="checkbox" id="am" ${af.miss ? 'checked' : ''}><span>Solo carte che non ho</span></label>
+      <div id="ares"></div><div class="adone"><span id="an" aria-live="polite">Tocca una carta per aggiungerla</span><button class="btn" id="ad">Fatto</button></div></div>`);
+    const ares = $('#ares'), alive = (n) => n === addSeq && document.body.contains(ares);
+    const setName = (id) => (sets.find((s) => s.id === id) || {}).name || '';
+    $('#cx').onclick = closeSheet; $('#ad').onclick = closeSheet;
+    const count = () => { $('#an').textContent = added > 0 ? `${added} ${added === 1 ? 'carta aggiunta' : 'carte aggiunte'}` : 'Tocca una carta per aggiungerla'; };
+    const tile = (c) => { const n = coll[c.id] ? coll[c.id].qty : 0;
+      return `<div class="card acard ${n ? 'own' : ''}" data-id="${esc(c.id)}">${img(c)}<div class="n">${esc(c.name)}</div><div class="s">${esc(af.set ? '#' + printedNum(c) : `${setName(setIdOf(c.id)) || c.setName || setIdOf(c.id)} · #${c.localId || printedNum(c)}`)}</div>${n ? `<div class="stp"><button data-d="-1" aria-label="Togli una copia di ${esc(c.name)}">−</button><b>${n}</b><button data-d="1" aria-label="Aggiungi una copia di ${esc(c.name)}">+</button></div>` : '<div class="aplus">＋ Aggiungi</div>'}</div>`; };
+    const show = (list) => {
+      const L = af.miss ? list.filter((c) => !coll[c.id]) : list, by = new Map(list.map((c) => [c.id, c]));
+      if (!L.length) { ares.innerHTML = `<div class="empty">${list.length ? 'Queste le hai già tutte.<br><button class="btn sec small" id="aall">Mostrale lo stesso</button>' : 'Nessuna carta trovata. Prova il nome in inglese o cambia la lingua delle carte in alto.'}</div>`; if ($('#aall')) $('#aall').onclick = () => { af.miss = false; $('#am').checked = false; show(list); }; return; }
+      renderGrid(ares, L, { perPage: 60, tile, onclick: (e) => {
+        const t = e.target.closest('.card'); if (!t) return; const id = t.dataset.id, c = by.get(id), b = e.target.closest('button');
+        if (!b && coll[id]) return; // già aggiunta: si cambia solo con − e +
+        const d = b ? +b.dataset.d : 1, had = coll[id] ? coll[id].qty : 0;
+        const r = d > 0 ? addOne(id, { name: c.name, image: c.image, setName: setName(setIdOf(id)) || c.setName || '' }) : takeCopies(coll[id], 1).left;
+        if (r) coll[id] = r; else delete coll[id];
+        saveColl(); added += (coll[id] ? coll[id].qty : 0) - had; count();
+        const box = document.createElement('div'); box.innerHTML = tile(c); const nt = box.firstElementChild; t.replaceWith(nt);
+        if (!calm()) nt.classList.add(d > 0 ? 'tick' : 'untick'); const f = nt.querySelector('[data-d="1"]'); if (f && e.detail === 0) f.focus();
+      } });
+    };
+    const start = () => { // senza ricerca: i set che hai già iniziato, per completarli
+      const own = ownedBySet(coll), mine = sets.filter((s) => own[s.id] && own[s.id] < ((s.cardCount && s.cardCount.total) || Infinity)).sort((a, b) => own[b.id] - own[a.id]).slice(0, 6);
+      ares.innerHTML = `${mine.length ? `<div class="lh">Continua un set</div><div class="asets">${mine.map((s) => `<button data-s="${esc(s.id)}">${logo(s)}<span><b>${esc(s.name)}</b><span class="muted small">ne hai ${own[s.id]} su ${s.cardCount.total}</span></span></button>`).join('')}</div>` : '<p class="muted">Scrivi il nome di una carta oppure scegli un set: vedrai le carte e le aggiungi con un tocco.</p>'}<button class="btn sec" id="ascan" style="width:100%">${ico('scan')}Usa lo scanner</button>`;
+      ares.querySelectorAll('[data-s]').forEach((b) => (b.onclick = () => { af.set = b.dataset.s; $('#aset').value = af.set; run(); }));
+      $('#ascan').onclick = () => { closeSheet(); setTab('scan'); };
+    };
+    const run = async () => {
+      const n = ++addSeq, t = $('#aq').value.trim(); $('#aml').hidden = !t && !af.set;
+      if (!t && !af.set) return start();
+      const plan = af.set ? null : searchPlan(t);
+      if (plan && plan.mode === 'hint') { ares.innerHTML = `<p class="muted">Con il solo numero non so di che set è: aggiungi il totale (<i>${esc(plan.num)}/165</i>), il nome, o scegli un set qui sopra.</p>`; return; }
+      if (plan && t.length < 2) { ares.innerHTML = ''; return; }
+      ares.innerHTML = skeleton('grid', 6, 'Cerco…');
+      try {
+        let list;
+        if (af.set) { const f = fold(t); list = ((await getSet(af.set)).cards || []).filter((c) => !t || fold(c.name).includes(f) || (/^\d+(\/\d+)?$/.test(t) && numPart(String(c.localId)) === numPart(t.split('/')[0]))); }
+        else list = await findCards(plan);
+        if (alive(n)) show(list);
+      } catch (e) { if (alive(n)) ares.innerHTML = errBox(e); }
+    };
+    $('#aq').oninput = () => { clearTimeout(timer); timer = setTimeout(() => { if (document.body.contains(ares)) run(); }, 350); };
+    $('#aq').onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); run(); e.target.blur(); } };
+    $('#aset').onchange = (e) => { af.set = e.target.value; run(); };
+    $('#am').onchange = (e) => { af.miss = e.target.checked; run(); };
+    if (q) run(); else { ares.innerHTML = skeleton('rows', 3, 'Carico i set…'); if (!coarse()) $('#aq').focus(); }
+    try { sets = (await getSets()).filter((x) => !(x.cardCount && x.cardCount.total === 0)).reverse(); } catch { sets = []; }
+    if (!document.body.contains(ares)) return;
+    const own = ownedBySet(coll), opt = (s) => `<option value="${esc(s.id)}">${esc(s.name)}${own[s.id] ? ` (${own[s.id]}/${s.cardCount ? s.cardCount.total : '?'})` : ''}</option>`, mine = sets.filter((s) => own[s.id]);
+    $('#aset').insertAdjacentHTML('beforeend', (mine.length ? `<optgroup label="I tuoi set">${mine.map(opt).join('')}</optgroup>` : '') + `<optgroup label="Tutti i set">${sets.filter((s) => !own[s.id]).map(opt).join('')}</optgroup>`);
+    if (!$('#aq').value.trim() && !af.set) run();
   }
   // v15: righe della collezione che entrano a cascata solo al primo disegno
   function rowsIn(el) { el.classList.add('rani'); setTimeout(() => el.classList.remove('rani'), 900); }
@@ -986,13 +1138,13 @@
   function openSheet(html) {
     resetDrag();
     const was = $('#sheet').classList.contains('open');
-    if (!was) sheetBack = document.activeElement;
+    if (!was) { sheetBack = document.activeElement; if (tab === 'home') step({ pp: 'home', d: 1 }); } // dalla Home "indietro" deve chiudere la scheda, non uscire
     $('#pane').innerHTML = html; $('#sheet').classList.add('open'); $('#pane').scrollTop = 0;
     if (!was) { try { $('#pane').focus({ preventScroll: true }); } catch {} }
   }
   function closeSheet() {
     if (!$('#sheet').classList.contains('open')) return;
-    $('#sheet').classList.remove('open');
+    $('#sheet').classList.remove('open'); if (here && here.pp === 'home') step(null);
     const back = sheetBack; sheetBack = null;
     setTimeout(() => { if (back && back !== document.body && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch {} } }, 0);
     if (tab === 'coll') viewColl();
@@ -1756,15 +1908,16 @@
   });
 
   /* ---------- avvio ---------- */
-  document.querySelectorAll('nav button').forEach((b) => (b.onclick = () => setTab(b.dataset.tab)));
+  $('#home').onclick = () => setTab('home');
   $('#lang').value = lang;
   $('#lang').onchange = (e) => { lang = e.target.value; store.set('pp_lang', lang); mem.clear(); setTab(tab); };
-  setTab('home');
+  { const st = history.state; here = st && st.pp ? st : null; cur = here ? here.d : 0; // ricaricando la pagina si resta dove si era
+    if (here && here.pp === 'set') openSet(here.id, true); else setTab(here ? here.pp : 'home', true); }
   checkWishAlerts();
   try { if (Object.keys(coll).length && navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch {}
   if (!store.set('pp_ok', 1)) { saveBroken = true; drawSaveBar(); } // v25: memoria non scrivibile (es. navigazione privata)
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.__pp = { backupText, openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; }, get saveBroken() { return saveBroken; } }; // per i test
+  window.__pp = { backupText, openAdd, openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; }, get saveBroken() { return saveBroken; } }; // per i test
 })();
