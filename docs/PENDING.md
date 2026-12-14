@@ -44,9 +44,9 @@ Piano del 4/12 sera (dettagli e stime in `piano-dopo-v23.md` nei file del proget
 - Z2 Sezione Spese in Collezione (pagato, venduto, guadagno) — FATTO (v37, online), da controllare con Matteo
 - Z3 Isola come unico menu, senza barra in basso — FATTO (v38, online)
 - Z4 Possedute: modifica nella riga e “Aggiungi carte” — FATTO (v38, online)
-- Z5 Home senza importi e diorama rifatto con oggetti giganti — FATTO (v39, da pubblicare)
-- Z6 Tolto “Incolla un elenco di carte” dal Backup — FATTO (v39, da pubblicare)
-- Z7 Carte giapponesi (lingua “Carte JP”) — FATTO (v39, da pubblicare). Elenco da rivedere con Matteo: `docs/carte-giapponesi.md`
+- Z5 Home senza importi e diorama rifatto con oggetti giganti — FATTO (v39, online)
+- Z6 Tolto “Incolla un elenco di carte” dal Backup — FATTO (v39, online)
+- Z7 Carte giapponesi (lingua “Carte JP”) — FATTO (v39, online). Elenco da rivedere con Matteo: `docs/carte-giapponesi.md`
 - T Lettore di testo (Tesseract, circa 7 MB) dentro l'app invece che da jsDelivr/unpkg: niente dipendenza dalla rete di casa e scanner anche offline — PROPOSTA (serve l'ok di Matteo per scaricare i file)
 - Y Riconoscimento dall'illustrazione come ManaBox (impronte delle immagini TCGdex), per le carte vecchie col numero poco leggibile — PROPOSTA
 - F Filtro Tutte/Possedute/Mancanti nei risultati di Cerca (c'era nella prova v26 mai pubblicata) — FATTO (v35, da pubblicare)
