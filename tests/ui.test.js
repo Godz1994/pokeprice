@@ -105,6 +105,11 @@ async function run(browser, base, png, label, opt) {
   const tab = async (t) => { await page.click(`nav [data-tab="${t}"]`); await page.waitForTimeout(250); };
 
   await page.goto(base + '/index.html'); await page.waitForSelector('#view *'); await page.waitForTimeout(600); await shot('home'); await noHScroll('home');
+  // v37: Home fissa: niente carosello, la carta è la più preziosa della collezione, il totale è quello vero
+  assert.strictEqual(await page.locator('.dots,.bgs,[aria-roledescription="carosello"]').count(), 0, 'nessun carosello');
+  await page.waitForFunction(() => /Appare .+!/.test(document.querySelector('#tgn').textContent));
+  const still = await page.evaluate(async () => { const t = () => document.querySelector('#hx').innerHTML; const a = t(); await new Promise((r) => setTimeout(r, 700)); return a === t() && document.querySelector('#hx').getAnimations({ subtree: true }).length === 0; });
+  assert(still, 'Home ferma');
   // v25: promemoria backup in Home (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
   assert(/Non hai ancora un backup/.test(await page.textContent('.safe')), 'promemoria backup in Home');
   await page.click('.safe [data-nb="later"]'); assert.strictEqual(await page.locator('.safe .nudge').count(), 0, 'più tardi');
@@ -247,6 +252,44 @@ async function run(browser, base, png, label, opt) {
   await page.fill('#bui', '2'); await page.click('#bus'); await page.waitForSelector('#savebar', { state: 'hidden' });
   assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_coll'))['sv08-025'].buy), 2, 'salvato dopo il ripristino');
   await page.click('#cx'); await page.waitForSelector('#crows .row');
+
+  // v37: la Home mostra la carta più preziosa (Rayquaza 400 €) e il valore; toccandola si apre la scheda
+  await tab('home'); await page.waitForFunction(() => /Rayquaza VMAX/.test(document.querySelector('#tgn').textContent));
+  assert(/400,00/.test(await page.textContent('#tgp')), 'prezzo della carta più preziosa'); assert(/€/.test(await page.textContent('#hxt .num')), 'valore in Home'); await shot('home-valore'); await noHScroll('home valore');
+  await page.click('#tagp'); await page.waitForSelector('#bui'); await page.click('#cx');
+  // v37: Spese. Prezzo pagato dalla lista, vendita di una copia, modifica, annullamento
+  const ls = (k) => page.evaluate((x) => JSON.parse(localStorage.getItem(x)), k);
+  await page.click('.ens [data-go="spese"]'); await page.waitForSelector('#spsum .ledger'); await noHScroll('spese');
+  assert.strictEqual(await page.locator('#pfl .prow').count(), 3, 'tre carte da compilare');
+  const pin = page.locator('#pfl .prow[data-id="swsh8-271"] input');
+  await pin.fill('boh'); await pin.blur(); assert.strictEqual((await ls('pp_coll'))['swsh8-271'].buy, 200, 'importo non valido non salva');
+  await pin.fill('150,50'); await pin.blur(); assert.strictEqual((await ls('pp_coll'))['swsh8-271'].buy, 150.5, 'prezzo pagato dalla lista');
+  assert(/456,50/.test(await page.textContent('#spsum')), 'speso 300 + 150,50 + 3x2: ' + await page.textContent('#spsum'));
+  await page.click('#spadd'); await page.fill('#sq', 'pika'); await page.click('#sl .row[data-id="sv08-025"]'); await page.waitForSelector('#sv');
+  assert.strictEqual(await page.inputValue('#sc'), '2,00', 'prezzo pagato già scritto');
+  await page.click('#ss'); assert.strictEqual(await ls('pp_sales'), null, 'senza prezzo di vendita non salva');
+  await page.click('#sp'); await page.click('#sp'); await page.click('#sp', { force: true }); assert.strictEqual(await page.textContent('#sn'), '3', 'non più delle copie che hai'); await page.click('#sm');
+  await page.fill('#sv', '5'); assert(/Guadagno \+6,00/.test((await page.textContent('#sres')).replace(/\s/g, ' ')), 'anteprima guadagno: ' + await page.textContent('#sres'));
+  await page.waitForTimeout(300); await shot('vendita'); await page.evaluate(() => { const b = document.querySelector('#ss'); b.click(); b.click(); }); await page.waitForSelector('.srw');
+  let cs = await ls('pp_coll'), sl = await ls('pp_sales');
+  assert(sl.length === 1 && sl[0].qty === 2 && sl[0].cost === 2 && sl[0].price === 5 && sl[0].id === 'sv08-025', 'vendita salvata ' + JSON.stringify(sl));
+  assert(cs['sv08-025'].qty === 1 && cs['sv08-025'].v.reverse === 1 && cs['sv08-025'].buy === 2, 'tolte le due Normali ' + JSON.stringify(cs['sv08-025']));
+  await page.waitForTimeout(300); const led = (await page.textContent('#spsum')).replace(/\s/g, ' '); assert(/\+6,00/.test(led) && /10,00/.test(led) && /456,50/.test(led), 'conti dopo la vendita: ' + led);
+  await shot('spese'); await noHScroll('spese vendute');
+  await page.click('.srw'); await page.waitForSelector('#su'); await page.fill('#sv', '1'); assert(/Perdita −2,00/.test((await page.textContent('#sres')).replace(/\s/g, ' ')), 'perdita'); await page.click('#ss'); await page.waitForSelector('.srw .down');
+  await page.click('.srw'); await page.waitForSelector('#su'); await page.click('#su'); await page.waitForFunction(() => !document.querySelector('.srw'));
+  cs = await ls('pp_coll'); assert(cs['sv08-025'].qty === 3 && cs['sv08-025'].v.normal === 2 && cs['sv08-025'].v.reverse === 1 && (await ls('pp_sales')).length === 0, 'copie rimesse ' + JSON.stringify(cs['sv08-025']));
+  // carta venduta tempo fa, mai stata in collezione, senza sapere quanto era costata; il nome non deve diventare HTML
+  await page.click('#spadd'); await page.fill('#sq', 'Vecchia <b>x</b>'); await page.click('#sman'); await page.fill('#sv', '12,50'); await page.click('#ss'); await page.waitForSelector('.srw');
+  assert(/Vecchia <b>x<\/b>/.test(await page.textContent('.srw')) && /senza prezzo pagato/.test(await page.textContent('#spsum')), 'vendita a mano');
+  // dalla scheda della carta, vendendo l'ultima copia; poi la vendita eliminata non tocca la collezione
+  await page.click('#pfl .prow[data-id="swsh8-271"] .t'); await page.waitForSelector('#sellb'); await page.click('#sellb'); await page.fill('#sv', '160,5'); await page.click('#ss'); await page.waitForFunction(() => document.querySelectorAll('.srw').length === 2);
+  assert(!(await ls('pp_coll'))['swsh8-271'], 'ultima copia tolta');
+  assert((await page.evaluate(() => window.__pp.backupText())).includes('160.5'), 'vendite nel backup');
+  await page.click('.srw >> nth=0'); await page.waitForSelector('#su'); await page.click('#su'); await page.waitForFunction(() => document.querySelectorAll('.srw').length === 1);
+  const back = (await ls('pp_coll'))['swsh8-271']; assert(back.cond === 'LP' && back.buy === 150.5 && back.name === 'Gengar VMAX', 'carta rimessa com’era ' + JSON.stringify(back));
+  page.once('dialog', (d) => d.accept()); await page.click('.srw'); await page.waitForSelector('#sx'); await page.click('#sx'); await page.waitForFunction(() => !document.querySelector('.srw'));
+  await page.click('#cseg [data-c="own"]'); await page.waitForSelector('#crows .row');
 
   // v25: Backup -> Salva backup: menu Condividi su telefono, file scaricato su computer; poi "Ultimo backup oggi"
   await page.click('#cseg [data-c="backup"]'); await page.waitForSelector('#bstat');

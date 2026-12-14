@@ -3,9 +3,9 @@
   const P = PP;
   const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
-    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, slideIndex, swipeDir, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, localContrast, parseLoose, nameTries, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText } = P;
+    parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, parseList, addListEntry, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, localContrast, parseLoose, nameTries, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText, parseAmount, cleanSale, cleanSales, saleGain, takeCopies, giveBack, spendTotals, salesRows, salesCSV } = P;
   const API = 'https://api.tcgdex.net/v2';
-  const APP_V = 'v36'; // uguale a CACHE in sw.js (controllato dai test)
+  const APP_V = 'v37'; // uguale a CACHE in sw.js (controllato dai test)
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -19,6 +19,7 @@
   let tab = 'home';
   let coll = store.get('pp_coll', {});      // id -> {qty, name, image, setName}
   let wish = store.get('pp_wish', {});      // id -> {name, image, setName, target?} (target = soglia avviso in €)
+  let sales = cleanSales(store.get('pp_sales', [])); // v37: vendite [{k,id,name,qty,cost,price,day,back?}], importi per copia in €
   let hist = store.get('pp_hist', {});      // YYYY-MM-DD -> valore totale
   let cards = store.get('pp_cards', {});    // cache carte con prezzi
   let phist = store.get('pp_phist', {});   // v20: id -> [[giorno, centesimi]] storico prezzi delle carte tue (solo su questo dispositivo)
@@ -37,6 +38,7 @@
   }
   const saveColl = () => persist('pp_coll', coll);
   const saveWish = () => persist('pp_wish', wish);
+  const saveSales = () => persist('pp_sales', sales);
 
   /* ---------- utilità ---------- */
   let toastT;
@@ -57,7 +59,7 @@
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }
   // v25: backup in un file. Su telefono si apre il menu Condividi (su iPhone "Salva in File"), altrimenti si scarica.
-  const backupText = () => JSON.stringify({ app: 'pokeprice', v: 2, coll, wish, hist });
+  const backupText = () => JSON.stringify({ app: 'pokeprice', v: 2, coll, wish, hist, sales });
   const backupName = () => `pokeprice-backup-${new Date().toISOString().slice(0, 10)}.json`;
   const coarse = () => !!(window.matchMedia && matchMedia('(pointer: coarse)').matches);
   async function saveBackupFile() {
@@ -277,19 +279,10 @@
     window.scrollTo(0, 0);
     enter(t !== 'home');
   }
-  // v14: entrata morbida della pagina e comparsa allo scroll. Spente con "riduci movimento".
+  // v14: entrata morbida della pagina. Spenta con "riduci movimento".
   function enter(fade) {
     view.classList.remove('vin');
-    if (calm()) return;
-    if (fade) { void view.offsetWidth; view.classList.add('vin'); }
-    reveal();
-  }
-  let revIO = null;
-  function reveal() {
-    if (calm() || !('IntersectionObserver' in window)) return;
-    if (revIO) revIO.disconnect();
-    revIO = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add('vis'); revIO.unobserve(e.target); } }), { rootMargin: '0px 0px -8% 0px' });
-    view.querySelectorAll('[data-rv]').forEach((el) => { el.classList.add('rv'); revIO.observe(el); });
+    if (fade && !calm()) { void view.offsetWidth; view.classList.add('vin'); }
   }
 
   /* ---------- avvisi prezzo dei desideri (v18) ---------- */
@@ -297,13 +290,11 @@
   const alertText = (a) => `${esc(a.name)} a <b>${fmtEUR(a.price)}</b> <span class="muted">(tuo prezzo ${fmtEUR(a.target)})</span>`;
   function drawWishAlert() {
     const box = $('#walert'); if (!box || tab !== 'home') return;
-    const al = wishAlerts(wish, cards), hw = $('#hxw'), hx = $('#hx');
-    if (hx) hx.classList.toggle('has-w', al.length > 0);
-    if (hw) hw.innerHTML = al.length ? `<button class="pill wpill" id="hxwb">${ico('bell')}${al.length === 1 ? '1 desiderio' : al.length + ' desideri'} sotto il tuo prezzo</button>` : '';
+    const al = wishAlerts(wish, cards);
     if (!al.length) { box.innerHTML = ''; return; }
     box.innerHTML = `<button class="walert" id="wab">${ico('bell')}<div><b>${al.length === 1 ? '1 carta desiderata è sotto il tuo prezzo' : `${al.length} carte desiderate sono sotto il tuo prezzo`}</b><span>${al.slice(0, 2).map(alertText).join('<br>')}${al.length > 2 ? `<br>e altre ${al.length - 2}…` : ''}</span></div>${ico('chev', 'ico chev')}</button>`;
     const go = () => { ctab = 'wish'; store.set('pp_ctab', ctab); setTab('coll'); };
-    $('#wab').onclick = go; if ($('#hxwb')) $('#hxwb').onclick = go;
+    $('#wab').onclick = go;
   }
   // All'avvio aggiorna (se vecchi) i prezzi delle sole carte desiderate con una soglia, poi ridisegna l'avviso.
   async function checkWishAlerts() {
@@ -314,13 +305,6 @@
   }
 
   /* ---------- Home ---------- */
-  // Illustrazioni delle carte full art (TCGdex), ritagliate sul Pokémon via CSS (.s0-.s3)
-  const HERO = [
-    { id: 'swsh7-218', who: 'Rayquaza VMAX', img: 'https://assets.tcgdex.net/en/swsh/swsh7/218' },
-    { id: 'sv08-238', who: 'Pikachu ex', img: 'https://assets.tcgdex.net/en/sv/sv08/238' },
-    { id: 'swsh8-271', who: 'Gengar VMAX', img: 'https://assets.tcgdex.net/en/swsh/swsh8/271' },
-    { id: '30th-157', who: 'Mewtwo ex', img: 'https://assets.tcgdex.net/en/me/30th/157' },
-  ];
   const IC = {
     search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
     scan: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><rect x="8.5" y="7.5" width="7" height="9" rx="1"/>',
@@ -334,104 +318,87 @@
     bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   };
   const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
-  let heroTimer = null, heroOff = null;
+  let drawHome = null; // ridisegna carta e totale in Home quando si chiude una scheda
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  // v13: due livelli separati (sfondi sfocati e carte), così su desktop la carta successiva può affacciarsi
-  // dietro quella attiva. Immagine "high" TCGdex con riserva _hires pokemontcg.io; mai ingrandita oltre la sua misura su desktop.
-  function heroImgs(h, i) {
-    const u = imgCandidates({ id: h.id, image: h.img }, 'high', 'en');
-    const src = esc(u[0]), alt = esc(u.slice(1).join('|'));
-    const pri = i ? 'loading="lazy"' : 'fetchpriority="high"';
-    return {
-      bg: `<img class="bg s${i}" data-i="${i}" src="${src}" data-alt="${alt}" alt="" aria-hidden="true" ${pri}>`,
-      fg: `<div class="fg s${i}" data-i="${i}"><img src="${src}" data-alt="${alt}" alt="${esc(h.who)}" ${pri}></div>`,
-    };
+  // v37: scena fissa disegnata in SVG (nessun file da scaricare): notte, luna-Poké Ball, erba alta e la carta più preziosa che spunta.
+  const STAR = { id: 'sv08-238', name: 'Pikachu ex', image: 'https://assets.tcgdex.net/en/sv/sv08/238' }; // per chi non ha ancora carte
+  // Fila di fili d'erba larga 1600, sempre uguale (numeri pseudo-casuali con seme fisso). base = quota delle radici.
+  function blades(n, hgt, base, seed, floor) {
+    let k = seed; const r = () => (k = (k * 16807) % 2147483647) / 2147483647, w = 1600 / n, o = (x) => x.toFixed(1);
+    let p = `M0 ${floor}V${base}`;
+    for (let i = 0; i < n; i++) {
+      const x = i * w, tx = x + w / 2 + (r() - 0.5) * w * 2.4, ty = base - hgt * (0.45 + 0.55 * r()), my = base - (base - ty) * 0.55;
+      p += `Q${o(x + w * 0.1)} ${o(my)} ${o(tx)} ${o(ty)}Q${o(x + w * 0.85)} ${o(my)} ${o(x + w)} ${base}`;
+    }
+    return p + `V${floor}Z`;
   }
+  const eyes = (x, y, g = 13) => `<g transform="translate(${x} ${y})"><ellipse cx="${-g}" rx="5.5" ry="7.5"/><ellipse cx="${g}" rx="5.5" ry="7.5"/><g fill="#10202a"><ellipse cx="${-g + 1}" cy="1" rx="2" ry="4.5"/><ellipse cx="${g - 1}" cy="1" rx="2" ry="4.5"/></g></g>`;
+  let sceneSvg = null;
+  const scene = () => sceneSvg || (sceneSvg = {
+    moon: `<svg class="moon" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#f6ead2"/><path d="M0 100a100 100 0 0 1 200 0z" fill="#ef5046"/><g fill="#d63c36"><circle cx="52" cy="54" r="11"/><circle cx="128" cy="28" r="8"/><circle cx="158" cy="66" r="14"/><circle cx="88" cy="40" r="5"/></g><g fill="#e2d2b2"><circle cx="44" cy="136" r="9"/><circle cx="140" cy="160" r="12"/><circle cx="164" cy="128" r="6"/><circle cx="84" cy="172" r="6"/></g><path d="M0 92h200v16H0z" fill="#14233f"/><circle cx="100" cy="100" r="29" fill="#14233f"/><circle cx="100" cy="100" r="17" fill="#f6ead2"/></svg>`,
+    back: `<svg class="gr b" viewBox="0 0 1600 220" aria-hidden="true"><path d="M0 220V92C160 40 300 34 460 78s260 52 420 12 300-58 440-16 200 34 280 14v132z" fill="#1c4a63"/><path d="M0 220V138c180-50 320-34 500-6s300 22 470-10 380-30 630 22v76z" fill="#14394b"/><path d="${blades(120, 66, 170, 7, 220)}" fill="#12404a"/></svg>`,
+    front: `<svg class="gr f" viewBox="0 0 1600 220" aria-hidden="true"><path d="${blades(96, 92, 130, 41, 220)}" fill="#176052"/><g fill="#ffd75e"><g class="m">${eyes(956, 92)}</g>${eyes(1270, 84, 15)}${eyes(250, 90)}${eyes(560, 100, 10)}</g><path d="${blades(84, 84, 168, 977, 220)}" fill="#0f463f"/><path d="${blades(70, 58, 206, 5501, 220)}" fill="#0b2f30"/></svg>`,
+  });
+  // Simboli delle energie, uno per sezione
+  const EN = {
+    bolt: 'M13.5 1.5 4.5 14H11l-1.5 8.5L19.5 9.5H13z', drop: 'M12 1.5C8 7.5 5 11.3 5 15.2a7 7 0 0 0 14 0C19 11.3 16 7.5 12 1.5z',
+    fire: 'M12.6 1.5c.6 3.8-1.4 5.3-3.2 7.5C7.8 11 5.5 12.9 5.5 16c0 3.8 2.9 6.5 6.5 6.5s6.5-2.7 6.5-6.5c0-2.8-1.4-4.6-2.6-6.2-.4 1.5-1.1 2.4-2.2 3 .7-4.2-.2-8.3-1.1-11.3z',
+    leaf: 'M21 2.5C10.5 2.5 3.5 7.8 3.5 14.7c0 1.7.4 3.2 1.1 4.5C8 13.3 12 10 16.5 8.2 12.3 11.5 8.8 15.2 6.6 21c1.1.5 2.4.8 3.9.8C17.8 21.8 21.5 14.3 21 2.5z',
+    coin: 'M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 0 0 0-21zm0 4.5 5 6-5 6-5-6z',
+  };
+  const tile = (go, en, title, sub, cls = '') => `<button class="en e-${en} ${cls}" data-go="${go}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${EN[en]}"/></svg><b>${title}</b><span>${sub}</span></button>`;
   function viewHome() {
-    const my = nav;
-    clearInterval(heroTimer); if (heroOff) heroOff();
-    const imgs = HERO.map((h, i) => heroImgs(h, i));
-    view.innerHTML = `<section class="hx in" id="hx" aria-roledescription="carosello" aria-label="Carte in evidenza">
-        <div class="bgs">${imgs.map((x) => x.bg).join('')}</div>
-        <div class="cards" id="hxc">${imgs.map((x) => x.fg).join('')}</div>
-        <div class="shade"></div>
-        <div class="top"><span class="pill"><i></i>Prezzi Cardmarket aggiornati ogni giorno</span><span id="hxw"></span><span class="cnt" id="hxn" aria-hidden="true"></span></div>
-        <div class="txt">
-          <button class="tagp" id="tagp" aria-label="Apri la carta"><b id="tgn"></b><span class="pr" id="tgp">…</span></button>
-          <h2>Il valore delle tue carte,<br><span>sempre sotto controllo.</span></h2>
-          <p>Prezzi di mercato, collezione set per set e scanner: tutto in un'app, gratis.</p>
-          <div class="cta"><button class="btn" data-go="search">${ico('search')}Cerca una carta</button><button class="btn sec" data-go="scan">${ico('scan')}Scansiona</button></div>
-          <div class="dots">${HERO.map((h, i) => `<button data-i="${i}" aria-label="${esc(h.who)}"><span></span></button>`).join('')}</div>
-        </div>
+    const my = nav, sc = scene(), has = Object.keys(coll).length > 0;
+    view.innerHTML = `<section class="hx" id="hx">
+        <div class="scene">${sc.moon}${sc.back}<div class="hcard" id="hcard"></div>${sc.front}
+          <button class="dlg" id="tagp"><b id="tgn"></b><span id="tgp"></span><i aria-hidden="true"></i></button></div>
+        <div class="txt" id="hxt"></div>
       </section>
       <div id="walert"></div><div class="safe"></div>
-      <div class="trust" data-rv><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
-      <div class="kick" data-rv>Funzioni</div>
-      <h3 class="sec-h" data-rv>Tutto quello che serve al collezionista</h3>
-      <div class="flist">
-        <button data-go="search" data-rv style="--d:0ms"><span class="fi">${ico('search')}</span><div><b>Cerca</b><span>Prezzo e andamento di ogni carta</span></div>${ico('chev', 'ico chev')}</button>
-        <button data-go="sets" data-rv style="--d:70ms"><span class="fi">${ico('sets')}</span><div><b>Set</b><span>Spunta le carte e scopri cosa ti manca</span></div>${ico('chev', 'ico chev')}</button>
-        <button data-go="scan" data-rv style="--d:140ms"><span class="fi">${ico('scan')}</span><div><b>Scanner</b><span>Fotografa la carta e aggiungila</span></div>${ico('chev', 'ico chev')}</button>
-        <button data-go="coll" data-rv style="--d:210ms"><span class="fi">${ico('coll')}</span><div><b>Collezione</b><span>Valore totale, desideri e backup</span></div>${ico('chev', 'ico chev')}</button>
+      <h3 class="sec-h">Dove vuoi andare?</h3>
+      <div class="ens">
+        ${tile('search', 'bolt', 'Cerca', 'Prezzo e andamento di ogni carta')}
+        ${tile('scan', 'fire', 'Scanner', 'Inquadra la carta e aggiungila')}
+        ${tile('sets', 'drop', 'Set', 'Spunta le carte, vedi cosa manca')}
+        ${tile('coll', 'leaf', 'Collezione', 'Le tue carte e i desideri')}
+        ${tile('spese', 'coin', 'Spese', 'Quanto hai pagato, venduto e guadagnato', 'wide')}
       </div>
-      <div class="kick" data-rv>Come funziona</div>
-      <h3 class="sec-h" data-rv>Tre passi, zero pensieri</h3>
+      ${has ? '' : `<h3 class="sec-h">Come si comincia</h3>
       <div class="steps">
-        <div data-rv style="--d:0ms"><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o fotografala con lo scanner.</span></p></div>
-        <div data-rv style="--d:90ms"><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
-        <div data-rv style="--d:180ms"><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div>
-      </div>
+        <div><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o inquadrala con lo scanner.</span></p></div>
+        <div><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
+        <div><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div>
+      </div>`}
+      <div class="trust"><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
-    view.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => setTab(b.dataset.go)));
-    drawWishAlert(); drawNudges();
-    let cur = 0;
-    const n = HERO.length, hx = $('#hx'), dots = hx.querySelectorAll('.dots button');
-    const layers = hx.querySelectorAll('.bg[data-i],.fg[data-i]');
-    const price = (h) => { const c = cards[h.id], cm = c && pickCM(c.cm); if (!cm) return '—'; const d = pct(cm.price, cm.avg30);
-      return `${fmtEUR(cm.price)}${d === null ? '' : `<em class="${d >= 0 ? 'up' : 'down'}">${fmtPct(d)}</em>`}`; };
-    const show = (i, dir = 1) => {
-      const prev = cur; cur = i; const h = HERO[i], nx = slideIndex(i, 1, n);
-      hx.classList.toggle('back', dir < 0);
-      layers.forEach((el) => { const k = +el.dataset.i;
-        el.classList.toggle('on', k === i); el.classList.toggle('nx', k === nx && k !== i);
-        el.classList.toggle('pv', k === prev && k !== i); });
-      dots.forEach((d, k) => { d.classList.toggle('on', k === i); d.classList.toggle('done', k < i); });
-      $('#tgn').textContent = h.who; $('#tgp').innerHTML = price(h);
-      $('#hxn').textContent = `${String(i + 1).padStart(2, '0')} / ${String(n).padStart(2, '0')}`;
-      const tg = $('#tagp'); tg.classList.remove('pop'); void tg.offsetWidth; tg.classList.add('pop');
-      dots[i].querySelector('span').style.animation = 'none'; void dots[i].offsetWidth; dots[i].querySelector('span').style.animation = '';
+    let star = null;
+    const draw = () => {
+      const ids = Object.keys(coll), top = collStats(coll, cards, valOf).top[0];
+      const s = top ? { ...(coll[top.id] || {}), ...(cards[top.id] || {}), id: top.id, name: top.name, mine: true } : { ...STAR, ...(cards[STAR.id] || {}), id: STAR.id };
+      const price = top ? top.each : priceOf(s.id);
+      if (!star || star !== s.id) { star = s.id;
+        const u = imgCandidates(s, 'high', 'en');
+        $('#hcard').innerHTML = `<img src="${esc(u[0])}" data-alt="${esc(u.slice(1).join('|'))}" alt="" fetchpriority="high">`; }
+      $('#tgn').textContent = `Appare ${s.name}!`;
+      $('#tgp').innerHTML = price === null ? 'Tocca per vedere il prezzo di oggi.' : s.mine ? `È la tua carta più preziosa: <em>${fmtEUR(price)}</em>` : `Su Cardmarket vale circa <em>${fmtEUR(price)}</em>`;
+      const t = totalValue(coll, cards), cta = `<div class="cta"><button class="btn" data-go="scan">${ico('scan')}Scansiona</button><button class="btn sec" data-go="search">${ico('search')}Cerca una carta</button></div>`;
+      $('#hxt').innerHTML = !ids.length ? `<h2>Quanto valgono le tue carte Pokémon?</h2><p>Inquadrane una o cercala per nome: ti dico il suo prezzo di mercato su Cardmarket.</p>${cta}`
+        : t.total > 0 ? `<p class="lab">La tua collezione vale</p><h2 class="num">${fmtEUR(t.total)}</h2><p>${t.copies} ${t.copies === 1 ? 'carta' : 'carte'} · ${ids.length} ${ids.length === 1 ? 'diversa' : 'diverse'}${t.missing ? ` · ${t.missing} senza prezzo` : ''}</p>${cta}`
+        : `<p class="lab">La tua collezione</p><h2 class="num">${t.copies} ${t.copies === 1 ? 'carta' : 'carte'}</h2><p>Apri Collezione per aggiornare i prezzi e vedere quanto vale.</p>${cta}`;
     };
-    const alive = () => my === nav && document.body.contains(hx);
-    const tick = () => { if (!alive()) { clearInterval(heroTimer); if (heroOff) heroOff(); return; } show(slideIndex(cur, 1, n)); };
-    const start = () => { clearInterval(heroTimer); heroTimer = setInterval(tick, 6000); };
-    const go = (step) => { show(slideIndex(cur, step, n), step); start(); };
-    dots.forEach((d) => (d.onclick = () => { const k = +d.dataset.i; if (k !== cur) show(k, k > cur ? 1 : -1); start(); }));
-    $('#tagp').onclick = () => openCard(HERO[cur].id);
-    // scorrimento con il dito
-    let t0 = null;
-    hx.addEventListener('touchstart', (e) => { const p = e.touches[0]; t0 = p ? { x: p.clientX, y: p.clientY } : null; }, { passive: true });
-    hx.addEventListener('touchend', (e) => { const p = e.changedTouches[0]; if (!t0 || !p) return;
-      const d = swipeDir(p.clientX - t0.x, p.clientY - t0.y); t0 = null; if (d) go(d); }, { passive: true });
-    hx.addEventListener('keydown', (e) => { if (e.key === 'ArrowRight') go(1); else if (e.key === 'ArrowLeft') go(-1); });
-    // parallasse leggero: scroll (telefono) e mouse (desktop). Spento con "riduci movimento".
-    if (!calm()) {
-      let raf = 0, mx = 0, my2 = 0;
-      const paint = () => { raf = 0; const r = hx.getBoundingClientRect();
-        hx.style.setProperty('--py', Math.max(0, Math.min(1, -r.top / (r.height || 1))).toFixed(3));
-        hx.style.setProperty('--mx', mx.toFixed(3)); hx.style.setProperty('--my', my2.toFixed(3)); };
-      const req = () => { if (!raf) raf = requestAnimationFrame(paint); };
-      const onScroll = () => { if (!alive()) return heroOff(); req(); };
-      const onMove = (e) => { const r = hx.getBoundingClientRect(); mx = (e.clientX - r.left) / r.width - 0.5; my2 = (e.clientY - r.top) / r.height - 0.5; req(); };
-      const onLeave = () => { mx = 0; my2 = 0; req(); };
-      addEventListener('scroll', onScroll, { passive: true });
-      hx.addEventListener('mousemove', onMove); hx.addEventListener('mouseleave', onLeave);
-      heroOff = () => { removeEventListener('scroll', onScroll); heroOff = null; };
-    }
-    show(0); start();
-    pool(HERO.map((h) => h.id), (id) => getCard(id), 4).then(() => {
-      if (my !== nav || tab !== 'home') return;
-      flushCards(); $('#tgp').innerHTML = price(HERO[cur]);
-    });
+    draw(); drawHome = draw;
+    const openStar = () => openCard(star);
+    $('#tagp').onclick = openStar; $('#hcard').onclick = openStar;
+    view.querySelectorAll('.ens [data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
+    $('#hxt').onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
+    drawWishAlert(); drawNudges();
+    getCard(star).then(() => { if (my !== nav || tab !== 'home') return; flushCards(); draw(); }).catch(() => {});
+  }
+  // Vai a una sezione; 'spese' è una voce della Collezione
+  function go(t) {
+    if (t === 'spese') { ctab = 'spese'; store.set('pp_ctab', ctab); setTab('coll'); return; }
+    if (t === 'coll' && ctab === 'spese') { ctab = 'own'; store.set('pp_ctab', ctab); }
+    setTab(t);
   }
 
   /* ---------- Cerca ---------- */
@@ -661,10 +628,10 @@
   let statsOpen = false;
   const cf = { q: '', set: '', sort: store.get('pp_csort', 'value') }; // v24: ricerca/filtro/ordine in Possedute
   function viewColl() {
-    view.innerHTML = `<div class="seg" id="cseg"><button data-c="own">Possedute</button><button data-c="wish">Desideri</button><button data-c="backup">Backup</button></div><div id="cbody"></div>`;
+    view.innerHTML = `<div class="seg" id="cseg"><button data-c="own">Possedute</button><button data-c="wish">Desideri</button><button data-c="spese">Spese</button><button data-c="backup">Backup</button></div><div id="cbody"></div>`;
     $('#cseg').onclick = (e) => { const b = e.target.closest('button'); if (b) { ctab = b.dataset.c; store.set('pp_ctab', ctab); viewColl(); } };
     document.querySelectorAll('#cseg button').forEach((b) => b.classList.toggle('on', b.dataset.c === ctab));
-    ({ own: collOwn, wish: collWish, backup: collBackup })[ctab]();
+    ({ own: collOwn, wish: collWish, spese: collSpese, backup: collBackup })[ctab]();
   }
   async function collOwn() {
     const ids = Object.keys(coll); const body = $('#cbody');
@@ -793,6 +760,145 @@
     draw(true);
     pool(stale, (id) => getCard(id), 6).then(() => { flushCards(); ids.forEach(notePrice); draw(false); });
   }
+  /* ---------- v37: Spese (quanto ho pagato, a quanto ho venduto, quanto ho guadagnato) ---------- */
+  // Acquisti: il prezzo pagato resta nella voce della collezione (coll[id].buy). Vendite: elenco pp_sales.
+  const money = (v) => `<b class="${v >= 0 ? 'up' : 'down'}">${v > 0 ? '+' : v < 0 ? '−' : ''}${fmtEUR(Math.abs(v))}</b>`;
+  const eurIn = (v) => (v === null || v === undefined ? '' : v.toFixed(2).replace('.', ','));
+  const todayISO = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+  const dmy = (s) => String(s).split('-').reverse().join('/');
+  const nameOf = (id) => (cards[id] && cards[id].name) || (coll[id] && coll[id].name) || id;
+  const setNameOf = (id) => (cards[id] && cards[id].setName) || (coll[id] && coll[id].setName) || '';
+  let pf = { q: '', todo: false, n: 40 }; // filtro dei prezzi pagati
+  function collSpese() {
+    const my = nav, body = $('#cbody'), gone = () => my !== nav || tab !== 'coll' || ctab !== 'spese';
+    body.innerHTML = '<div id="spsum"></div><div id="spsold"></div><div id="spbuy"></div>';
+    const drawSum = () => {
+      const t = spendTotals(coll, sales, valOf), o = t.owned, s = t.sold;
+      $('#spsum').innerHTML = `<div class="summary ledger"><div class="muted small">Guadagno dalle vendite</div><div class="big">${s.n > s.noCost ? money(s.gain) : fmtEUR(0)}</div>
+        <div class="small muted">${s.n ? `${s.copies} ${s.copies === 1 ? 'carta venduta' : 'carte vendute'}${s.pct !== null ? ` · ${fmtPct(s.pct)} su quanto le avevi pagate` : ''}` : 'Non hai ancora registrato vendite.'}</div>
+        <dl><div><dt>Speso in tutto</dt><dd>${fmtEUR(t.spent)}</dd></div><div><dt>Incassato vendendo</dt><dd>${fmtEUR(s.income)}</dd></div>
+        ${o.n ? `<div><dt>Carte che hai ancora<small>pagate ${fmtEUR(o.cost)}${o.value !== null ? `, oggi valgono ${fmtEUR(o.value)}` : ''}${o.toFill ? `<br>${o.toFill === 1 ? '1 carta' : `${o.toFill} carte`} senza prezzo pagato` : ''}</small></dt><dd>${o.gain !== null ? money(o.gain) : '—'}</dd></div>` : ''}</dl>
+        ${s.noCost ? `<p class="small muted">${s.noCost === 1 ? '1 vendita è senza prezzo pagato: conta' : `${s.noCost} vendite sono senza prezzo pagato: contano`} nell’incasso ma non nel guadagno.</p>` : ''}
+        <div class="tools"><button class="btn" id="spadd">Registra una vendita</button>${sales.length ? '<button class="btn sec small" id="spcsv">Esporta CSV</button>' : ''}</div></div>`;
+      $('#spadd').onclick = () => openSale({});
+      if ($('#spcsv')) $('#spcsv').onclick = () => download('vendite-pokeprice.csv', salesCSV(sales), 'text/csv');
+    };
+    const drawSold = () => {
+      $('#spsold').innerHTML = !sales.length ? '' : `<div class="lh">Vendute<span>${sales.length}</span></div>${salesRows(sales).map((s) => {
+        const g = saleGain(s), c = cards[s.id] || { id: s.id || s.k, name: s.name, image: s.image };
+        return `<div class="row srw" data-k="${esc(s.k)}" tabindex="0" role="button" aria-label="Modifica la vendita di ${esc(s.name || s.id)}">${s.id ? img(c, 'low', s.id) : '<div class="ph">?</div>'}<div class="t"><b>${esc(s.name || s.id)}</b><span class="muted small">${s.setName ? `${esc(s.setName)} · ` : ''}×${s.qty} · ${dmy(s.day)}</span></div><div class="p">${g.gain !== null ? money(g.gain) : `<b>${fmtEUR(g.income)}</b>`}<div class="muted small">${g.cost !== null ? `${fmtEUR(g.cost)} → ${fmtEUR(g.income)}` : 'prezzo pagato?'}</div></div></div>`;
+      }).join('')}`;
+      $('#spsold').querySelectorAll('.srw').forEach((r) => {
+        r.onclick = () => openSale({ sale: sales.find((s) => s.k === r.dataset.k) });
+        r.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); r.onclick(); } };
+      });
+    };
+    const gainTxt = (id) => { const e = coll[id], v = valOf(id), g = entryGain(e, v); return g ? `oggi ${fmtEUR(v)} · ${money(g.gain)}` : v !== null ? `oggi ${fmtEUR(v)}` : 'senza prezzo di mercato'; };
+    const drawBuy = () => {
+      const ids = Object.keys(coll), el = $('#spbuy');
+      if (!ids.length) { el.innerHTML = '<div class="empty">Quando aggiungi carte alla collezione, qui scrivi quanto le hai pagate.</div>'; return; }
+      el.innerHTML = `<div class="lh">Quanto hai pagato<span>€ a copia</span></div>
+        ${ids.length > 5 ? `<input id="pfq" type="search" class="filter" placeholder="Cerca tra le tue carte" aria-label="Cerca tra le tue carte" autocomplete="off" value="${esc(pf.q)}">` : ''}
+        <label class="ptodo" id="pftl"><input type="checkbox" id="pft" ${pf.todo ? 'checked' : ''}><span></span></label><div id="pfl"></div>`;
+      const left = () => ids.filter((id) => coll[id] && buyOf(coll[id]) === null).length;
+      const count = () => { const n = left(); $('#pftl').hidden = !n && !pf.todo; $('#pftl span').textContent = `Mostra solo quelle senza prezzo (${n})`; };
+      const list = () => {
+        const q = fold(pf.q).trim(), all = ids.filter((id) => (!pf.todo || buyOf(coll[id]) === null) && (!q || fold(nameOf(id) + ' ' + setNameOf(id) + ' ' + id).includes(q)))
+          .sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'it') || a.localeCompare(b));
+        $('#pfl').innerHTML = (all.slice(0, pf.n).map((id) => `<div class="prow" data-id="${esc(id)}">${img(cards[id] || coll[id], 'low', id)}<div class="t"><b>${esc(nameOf(id))}</b><span class="muted small">${esc(setNameOf(id) || id)} · ×${coll[id].qty}</span><span class="muted small pg">${gainTxt(id)}</span></div><label class="pin"><span>€</span><input type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="0,00" aria-label="Quanto hai pagato ${esc(nameOf(id))}, a copia" value="${eurIn(buyOf(coll[id]))}"></label></div>`).join(''))
+          || `<div class="empty">${pf.todo && !q ? 'Hai scritto il prezzo di tutte le carte.' : 'Nessuna carta trovata.'}</div>`;
+        if (all.length > pf.n) { $('#pfl').insertAdjacentHTML('beforeend', `<button class="btn sec" id="pfm" style="width:100%">Mostra altre (${all.length - pf.n})</button>`); $('#pfm').onclick = () => { pf.n += 60; list(); }; }
+      };
+      $('#pfl').onchange = (e) => {
+        const r = e.target.closest('.prow'); if (!r) return; const id = r.dataset.id, raw = e.target.value.trim(), v = parseEUR(raw);
+        if (!coll[id]) return;
+        e.target.classList.toggle('bad', !!raw && v === null);
+        if (raw && v === null) { toast('Importo non valido: scrivi per esempio 4,50'); return; }
+        if (v === null) delete coll[id].buy; else coll[id].buy = v;
+        saveColl(); e.target.value = eurIn(v); r.querySelector('.pg').innerHTML = gainTxt(id); count(); drawSum();
+      };
+      $('#pfl').onkeydown = (e) => { if (e.key === 'Enter') e.target.blur(); };
+      $('#pfl').onclick = (e) => { const r = e.target.closest('.prow'); if (r && !e.target.closest('.pin')) openCard(r.dataset.id); };
+      if ($('#pfq')) $('#pfq').oninput = (e) => { pf.q = e.target.value; pf.n = 40; list(); };
+      $('#pft').onchange = (e) => { pf.todo = e.target.checked; pf.n = 40; list(); count(); };
+      list(); count();
+    };
+    drawSum(); drawSold(); drawBuy();
+    const stale = Object.keys(coll).filter((id) => buyOf(coll[id]) !== null && !(cards[id] && Date.now() - cards[id].t < TTL));
+    if (stale.length) pool(stale, (id) => getCard(id), 6).then(() => { flushCards(); if (gone()) return; drawSum();
+      document.querySelectorAll('#pfl .prow').forEach((r) => { if (coll[r.dataset.id]) r.querySelector('.pg').innerHTML = gainTxt(r.dataset.id); }); });
+  }
+  // Scheda per registrare o modificare una vendita. {} = si sceglie la carta, {id} = carta della collezione, {sale} = modifica
+  function openSale({ id = null, name = '', sale = null }) {
+    cardSeq++;
+    const head = (t) => `<button class="x" id="cx" aria-label="Chiudi">✕</button><h3 class="sh3">${t}</h3>`;
+    if (!id && !name && !sale) { // scelta della carta
+      openSheet(`${head('Quale carta hai venduto?')}<input id="sq" type="search" class="filter" placeholder="Nome, set o numero" aria-label="Cerca la carta venduta" autocomplete="off"><div id="sl" class="spick"></div>`);
+      $('#cx').onclick = closeSheet;
+      const ids = Object.keys(coll).sort((a, b) => nameOf(a).localeCompare(nameOf(b), 'it'));
+      const list = () => {
+        const raw = $('#sq').value.trim(), q = fold(raw), hit = ids.filter((x) => !q || fold(nameOf(x) + ' ' + setNameOf(x) + ' ' + x).includes(q));
+        $('#sl').innerHTML = hit.slice(0, 12).map((x) => `<div class="row" data-id="${esc(x)}">${img(cards[x] || coll[x], 'low', x)}<div class="t"><b>${esc(nameOf(x))}</b><span class="muted small">${esc(setNameOf(x) || x)} · ne hai ${coll[x].qty}</span></div></div>`).join('')
+          + (hit.length > 12 ? `<p class="small muted">Altre ${hit.length - 12}: scrivi il nome per trovarle.</p>` : '')
+          + (raw ? `<button class="btn sec" id="sman" style="width:100%">Non è in collezione: usa “${esc(raw)}”</button>` : `<p class="small muted">${ids.length ? 'Se l’hai venduta tempo fa e non è in collezione, scrivi il suo nome.' : 'La collezione è vuota: scrivi il nome della carta che hai venduto.'}</p>`);
+        if ($('#sman')) $('#sman').onclick = () => openSale({ name: raw.slice(0, 80) });
+        $('#sl').querySelectorAll('.row').forEach((r) => (r.onclick = () => openSale({ id: r.dataset.id })));
+      };
+      $('#sq').oninput = list; list(); return;
+    }
+    const e = id ? coll[id] : null, max = e ? e.qty : 999;
+    const c = sale ? (cards[sale.id] || { id: sale.id, image: sale.image }) : cards[id] || e || {}, cid = sale ? sale.id : id;
+    const nm = sale ? sale.name || sale.id : id ? nameOf(id) : name, sn = sale ? sale.setName || '' : id ? setNameOf(id) : '';
+    let n = sale ? sale.qty : 1;
+    const mk = id ? priceOf(id) : null;
+    openSheet(`${head(sale ? 'Modifica la vendita' : 'Registra una vendita')}
+      <div class="shd">${cid ? img(c, 'low', cid) : ''}<div><b>${esc(nm)}</b><span class="muted small">${esc(sn)}${e ? `${sn ? ' · ' : ''}ne hai ${e.qty}` : ''}</span>${mk !== null ? `<span class="muted small">Prezzo Cardmarket oggi: ${fmtEUR(mk)}</span>` : ''}</div></div>
+      ${sale ? `<p class="small muted">Copie vendute: <b>${n}</b></p>` : `<div class="qty"><button id="sm" aria-label="Una copia in meno">−</button><b id="sn">1</b><button id="sp" aria-label="Una copia in più">+</button><span class="muted small">copie vendute</span></div>`}
+      <div class="sgrid"><label>Pagata, a copia<span class="pin"><span>€</span><input id="sc" type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="non lo so" value="${eurIn(sale ? sale.cost : buyOf(e))}"></span></label>
+      <label>Venduta, a copia<span class="pin"><span>€</span><input id="sv" type="text" inputmode="decimal" autocomplete="off" maxlength="10" placeholder="0,00" value="${sale ? eurIn(sale.price) : ''}"></span></label>
+      <label>Data<span class="pin"><input id="sd" type="date" max="${todayISO()}" value="${sale ? sale.day : todayISO()}"></span></label></div>
+      <p class="small muted">Se hai pagato commissioni o spedizione, scrivi quanto ti è rimasto davvero.</p>
+      ${e ? '<label class="ptodo"><input type="checkbox" id="sr" checked><span>Togli le copie vendute dalla collezione</span></label>' : ''}
+      <div class="sres" id="sres" aria-live="polite"></div>
+      <button class="btn" id="ss" style="width:100%">${sale ? 'Salva le modifiche' : 'Salva la vendita'}</button>
+      ${sale ? `<div class="tools sdel">${sale.back ? '<button class="btn sec small" id="su">Annulla e rimetti in collezione</button>' : ''}<button class="btn sec small" id="sx">${sale.back ? 'Elimina solo la vendita' : 'Elimina la vendita'}</button></div>` : ''}`);
+    $('#cx').onclick = closeSheet;
+    const read = () => { const cr = $('#sc').value.trim(); return { cost: cr ? parseAmount(cr) : null, badCost: !!cr && parseAmount(cr) === null, price: parseAmount($('#sv').value), badPrice: !!$('#sv').value.trim() && parseAmount($('#sv').value) === null }; };
+    const res = () => {
+      const r = read(), el = $('#sres');
+      if (r.badCost || r.badPrice) { el.innerHTML = '<span class="down">Importo non valido: scrivi per esempio 12,50</span>'; return; }
+      if (r.price === null) { el.innerHTML = '<span class="muted">Scrivi a quanto l’hai venduta per vedere il guadagno.</span>'; return; }
+      const g = saleGain({ qty: n, cost: r.cost, price: r.price });
+      el.innerHTML = g.gain === null ? `Incassi <b>${fmtEUR(g.income)}</b>. <span class="muted">Scrivi quanto l’avevi pagata per sapere il guadagno.</span>`
+        : `${g.gain >= 0 ? 'Guadagno' : 'Perdita'} ${money(g.gain)}${g.pct !== null ? ` <span class="muted">(${fmtPct(g.pct)})</span>` : ''}`;
+    };
+    const step = (d) => { n = Math.min(max, Math.max(1, n + d)); $('#sn').textContent = n; $('#sm').disabled = n <= 1; $('#sp').disabled = n >= max; res(); };
+    if (!sale) { $('#sm').onclick = () => step(-1); $('#sp').onclick = () => step(1); step(0); }
+    $('#sc').oninput = res; $('#sv').oninput = res; res();
+    let saved = false; // una scheda salva una volta sola (doppio tocco)
+    const done = (msg) => { saved = true; saveSales(); toast(msg); if (tab === 'coll') { ctab = 'spese'; store.set('pp_ctab', ctab); } closeSheet(); };
+    $('#ss').onclick = () => {
+      if (saved) return;
+      const r = read(), day = $('#sd').value || todayISO();
+      if (r.badCost || r.price === null) { res(); (r.badCost ? $('#sc') : $('#sv')).focus(); return; }
+      const g = saleGain({ qty: n, cost: r.cost, price: r.price });
+      const msg = g.gain === null ? 'Vendita salvata' : `Vendita salvata: ${g.gain < 0 ? '−' : '+'}${fmtEUR(Math.abs(g.gain))}`;
+      const rec = cleanSale(sale ? { ...sale, cost: r.cost, price: r.price, day }
+        : { k: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), id, name: nm, setName: sn, image: c.image, qty: n, cost: r.cost, price: r.price, day });
+      if (!rec) { $('#sres').innerHTML = '<span class="down">Controlla la data.</span>'; return; }
+      if (sale) sales = sales.map((s) => (s.k === sale.k ? rec : s));
+      else {
+        if (e && $('#sr').checked) { const t = takeCopies(coll[id], n); rec.back = t.taken; if (t.left) coll[id] = t.left; else delete coll[id]; saveColl(); }
+        sales = [...sales, rec];
+      }
+      done(msg);
+    };
+    if (sale) {
+      const drop = () => { sales = sales.filter((s) => s.k !== sale.k); };
+      $('#sx').onclick = () => { if (!confirm(`Eliminare la vendita di ${nm}? La collezione non cambia.`)) return; drop(); done('Vendita eliminata'); };
+      if ($('#su')) $('#su').onclick = () => { if (saved) return; coll[sale.id] = giveBack(coll[sale.id], sale.back, sale); saveColl(); drop(); done(`${nm} è di nuovo in collezione`); };
+    }
+  }
   function collBackup() {
     const last = daysSince(store.get('pp_bkp', null), Date.now()), n = Object.keys(coll).length;
     $('#cbody').innerHTML = `<div class="summary"><b>Backup e trasferimento</b>
@@ -801,7 +907,7 @@
       <div class="tools"><button class="btn small" id="bx">Salva backup (file)</button><button class="btn sec small" id="bi">Importa file…</button></div>
       <input type="file" id="bf" accept=".json,application/json,text/plain" hidden>
       <hr><b class="small">Codice di trasferimento</b>
-      <p class="small muted">Copia il codice qui, incollalo sull’altro dispositivo (anche via messaggio o nota). Contiene carte e quantità.</p>
+      <p class="small muted">Copia il codice qui, incollalo sull’altro dispositivo (anche via messaggio o nota). Contiene carte, quantità, prezzi pagati e vendite.</p>
       <button class="btn sec small" id="cc">Copia codice</button>
       <textarea id="ct" placeholder="Incolla qui un codice o il contenuto di un backup…"></textarea>
       <div class="tools"><select id="im"><option value="merge">Unisci alla collezione attuale</option><option value="replace">Sostituisci la collezione</option></select><button class="btn small" id="ci">Importa</button></div></div>
@@ -815,15 +921,15 @@
       <ol class="small isteps"><li>Qui sotto tocca <b>Salva backup</b> e tieni il file (per esempio in File).</li><li>Nel browser tocca <b>Condividi</b> (il quadrato con la freccia) e poi <b>Aggiungi alla schermata Home</b>.</li><li>Apri PokéPrice dalla Home, vai in Collezione › Backup, tocca <b>Importa file…</b> e scegli il backup.</li></ol></div>`);
     $('#bi').onclick = () => $('#bf').click();
     $('#bf').onchange = async (e) => { const f = e.target.files[0]; if (f) { $('#ct').value = await f.text(); toast('File letto: scegli come importarlo e premi Importa'); } e.target.value = ''; };
-    $('#cc').onclick = async () => toast((await copyText(toCode({ coll, wish }))) ? 'Codice copiato' : 'Copia non riuscita');
+    $('#cc').onclick = async () => toast((await copyText(toCode({ coll, wish, sales }))) ? 'Codice copiato' : 'Copia non riuscita');
     $('#ci').onclick = () => {
       try {
         const inc = parseBackup($('#ct').value);
         const mode = $('#im').value;
         if (mode === 'replace' && Object.keys(coll).length && !confirm('Sostituire la collezione attuale con quella importata?')) return;
-        const m = mergeImport({ coll, wish, hist }, inc, mode);
-        coll = m.coll; wish = m.wish; hist = m.hist;
-        saveColl(); saveWish(); store.set('pp_hist', hist);
+        const m = mergeImport({ coll, wish, hist, sales }, inc, mode);
+        coll = m.coll; wish = m.wish; hist = m.hist; sales = m.sales;
+        saveColl(); saveWish(); saveSales(); store.set('pp_hist', hist);
         toast(`Importate ${Object.keys(inc.coll).length} carte`);
         ctab = 'own'; store.set('pp_ctab', ctab); viewColl();
       } catch (e) { toast(e.message || 'Importazione non riuscita'); }
@@ -923,7 +1029,7 @@
     const back = sheetBack; sheetBack = null;
     setTimeout(() => { if (back && back !== document.body && document.contains(back)) { try { back.focus({ preventScroll: true }); } catch {} } }, 0);
     if (tab === 'coll') viewColl();
-    else if (tab === 'home') drawWishAlert();
+    else if (tab === 'home') { if (drawHome) drawHome(); drawWishAlert(); }
     else if (tab === 'sets' && S && $('#sg')) { updStats(); drawGrid(); }
     else if (tab === 'search') {
       // v35: aggiornare solo le tessere lascerebbe righe obsolete con Possedute/Mancanti: ridisegna coi filtri attivi.
@@ -1063,7 +1169,7 @@
           <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
         <div class="wt buyrow" id="buyrow" ${q ? '' : 'hidden'}><label class="muted small" for="bui">${ico('coll')}Quanto l’hai pagata (€ a copia)</label>
           <div class="wtin"><span class="eur">€</span><input id="bui" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 4,50" maxlength="10" value="${buyOf(coll[id]) !== null ? esc(buyOf(coll[id]).toFixed(2).replace('.', ',')) : ''}"><button class="btn sec small" id="bus">Salva</button></div>
-          <div class="small bumsg" id="bumsg"></div></div>
+          <div class="small bumsg" id="bumsg"></div><button class="btn sec small" id="sellb">L’ho venduta</button></div>
         <div class="cmrow"><a class="small cmlink" id="cml" target="_blank" rel="noopener" href="${esc(cardmarketUrl(c.name, printedNum(c)))}">Apri su Cardmarket ↗</a>
           <button class="btn sec small shr" id="shr" aria-label="Condividi la carta come immagine">${ico('share')}Condividi</button></div>
         <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. La "stima" per condizione usa coefficienti fissi indicativi scelti da PokéPrice (es. EX ×0,85, LP ×0,60), non prezzi Cardmarket. Nel valore della collezione le copie Reverse e Holo usano il prezzo Cardmarket "Holo / Reverse" quando c'è. Non sono offerte in tempo reale.</div>`);
@@ -1147,6 +1253,7 @@
       };
       syncBuy();
       $('#bus').onclick = saveBuy;
+      $('#sellb').onclick = () => { if (coll[id]) openSale({ id }); };
       $('#bui').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); saveBuy(); e.target.blur(); } };
       $('#bui').onchange = saveBuy;
       // v24: condividi come immagine (preparata subito, così su iPhone il menu Condividi parte al tocco)
@@ -1692,5 +1799,5 @@
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
     navigator.serviceWorker.register('sw.js').catch(() => {});
   }
-  window.__pp = { openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; }, get saveBroken() { return saveBroken; } }; // per i test
+  window.__pp = { backupText, openCard, setTab, handleScan, lookupCard, get scanLog() { return scanLog; }, get coll() { return coll; }, get wish() { return wish; }, get saveBroken() { return saveBroken; } }; // per i test
 })();

@@ -385,6 +385,16 @@
     if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
     const n = +s; return pos(n) && n < 1e6 ? Math.round(n * 100) / 100 : null;
   }
+  // v37: importi per la sezione Spese: come parseEUR ma 0 è un valore valido (carta trovata/regalo).
+  function parseAmount(v) {
+    if (typeof v === 'number') return isFinite(v) && v >= 0 && v < 1e6 ? Math.round(v * 100) / 100 : null;
+    let s = String(v ?? '').replace(/[€\s]/g, '');
+    if (!s) return null;
+    if (/^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) s = s.replace(/\./g, '');
+    s = s.replace(',', '.');
+    if (!/^\d+(\.\d{1,2})?$/.test(s)) return null;
+    const n = +s; return isFinite(n) && n >= 0 && n < 1e6 ? Math.round(n * 100) / 100 : null;
+  }
   const wishTarget = (e) => (e && pos(e.target) ? e.target : null);
   function wishAlerts(wish, cards) {
     const out = [];
@@ -411,6 +421,39 @@
       const b = parseEUR(e.buy); if (b !== null) r.buy = b; // v24: prezzo di acquisto per copia
     }
     return r;
+  }
+  /* ---------- v37: vendite (pp_sales) ---------- */
+  const realDay = (s) => {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(s || ''))) return false;
+    const d = new Date(String(s) + 'T00:00:00.000Z');
+    return !isNaN(d) && d.toISOString().slice(0, 10) === s;
+  };
+  function cleanSale(x) {
+    if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+    const k = typeof x.k === 'string' ? x.k.trim() : ''; if (!k) return null;
+    let id = null;
+    if (x.id !== null && x.id !== undefined && x.id !== '') {
+      if (typeof x.id !== 'string' || !x.id.includes('-')) return null;
+      id = x.id.slice(0, 200);
+    }
+    const name = typeof x.name === 'string' ? x.name.slice(0, 80) : '';
+    if (!id && !name) return null;
+    const qty = Math.floor(Number(x.qty));
+    if (!(qty >= 1) || qty > 999) return null;
+    const price = parseAmount(x.price); if (price === null) return null;
+    const cost = x.cost === null || x.cost === undefined ? null : parseAmount(x.cost);
+    if (!realDay(x.day)) return null;
+    const r = { k, id, name, qty, cost, price, day: String(x.day) };
+    if (typeof x.setName === 'string') r.setName = x.setName.slice(0, 80);
+    if (typeof x.image === 'string') r.image = x.image.slice(0, 200);
+    const back = cleanEntry(x.back); if (back) r.back = back;
+    return r;
+  }
+  function cleanSales(arr) {
+    if (!Array.isArray(arr)) return [];
+    const out = [], seen = new Set();
+    for (const x of arr) { const s = cleanSale(x); if (s && !seen.has(s.k)) { seen.add(s.k); out.push(s); } }
+    return out;
   }
   function cleanMap(o, withQty) {
     const out = {};
@@ -447,6 +490,8 @@
     if (Object.keys(t).length) o.t = t; // soglie avviso prezzo dei desideri
     if (Object.keys(v).length) o.v = v; // [reverse, holo]; il resto è Normale
     if (Object.keys(b).length) o.b = b; // v24: prezzo di acquisto per copia (€)
+    const sales = cleanSales(state.sales); // v37: solo se non vuote, i backup vecchi restano identici
+    if (sales.length) o.s = sales;
     return toBase64(JSON.stringify(o));
   }
   function parseBackup(text) {
@@ -466,15 +511,20 @@
     if (obj.b && typeof obj.b === 'object' && !Array.isArray(obj.b)) for (const [id, x] of Object.entries(obj.b)) { const n = parseEUR(x); if (coll[id] && n !== null) coll[id].buy = n; }
     const wish = cleanMap(obj.wish || obj.w, false);
     if (obj.t && typeof obj.t === 'object' && !Array.isArray(obj.t)) for (const [id, v] of Object.entries(obj.t)) { const x = parseEUR(v); if (wish[id] && x !== null) wish[id].target = x; }
-    return { coll, wish, hist };
+    return { coll, wish, hist, sales: cleanSales(obj.sales || obj.s) };
   }
   function mergeImport(cur, inc, mode) {
-    if (mode === 'replace') return { coll: inc.coll, wish: inc.wish, hist: { ...cur.hist, ...inc.hist } };
+    // v37: i backup vecchi non hanno le vendite: in replace restano quelle attuali.
+    const curSales = cleanSales(cur.sales), incSales = cleanSales(inc.sales);
+    if (mode === 'replace') return {
+      coll: inc.coll, wish: inc.wish, hist: { ...cur.hist, ...inc.hist },
+      sales: incSales.length ? incSales : curSales,
+    };
     const coll = { ...cur.coll };
     for (const [id, e] of Object.entries(inc.coll)) coll[id] = coll[id] ? { ...e, ...coll[id], qty: Math.max(coll[id].qty, e.qty) } : e;
     const wish = { ...inc.wish, ...cur.wish };
     for (const [id, e] of Object.entries(inc.wish)) if (cur.wish[id] && wishTarget(cur.wish[id]) === null && wishTarget(e) !== null) wish[id] = { ...cur.wish[id], target: e.target };
-    return { coll, wish, hist: { ...inc.hist, ...cur.hist } };
+    return { coll, wish, hist: { ...inc.hist, ...cur.hist }, sales: cleanSales([...curSales, ...incSales]) };
   }
 
   /* ---------- scanner: lettura del numero collezione dall'OCR ---------- */
@@ -523,14 +573,6 @@
       if (m && !m[0].split(/\s/).every((w) => STOP.test(w))) return m[0].trim();
     }
     return '';
-  }
-
-  // v13: slideshow Home. Indice successivo con giro (anche all'indietro) e verso dello swipe.
-  function slideIndex(cur, step, n) { if (!(n > 0)) return 0; return (((cur + step) % n) + n) % n; }
-  // dx/dy = spostamento del dito in px. 1 = slide successiva (dito verso sinistra), -1 = precedente, 0 = niente.
-  function swipeDir(dx, dy, min = 40) {
-    if (!isFinite(dx) || !isFinite(dy) || Math.abs(dx) < min || Math.abs(dx) < Math.abs(dy) * 1.2) return 0;
-    return dx < 0 ? 1 : -1;
   }
 
   // v14: segnaposto di caricamento (skeleton). Solo forma grigia animata, nessun dato inventato.
@@ -862,6 +904,101 @@
     return n ? { n, noVal, cost, value, gain: value - cost, pct: pct(value, cost) } : { n: 0, noVal };
   }
 
+  /* ---------- v37: sezione Spese (acquisti e vendite) ---------- */
+  const round2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+  function saleGain(s) {
+    const qty = cnt(s && s.qty), price = s && parseAmount(s.price);
+    const income = round2((price === null ? 0 : price) * qty);
+    const each = s && s.cost !== null && s.cost !== undefined ? parseAmount(s.cost) : null;
+    if (each === null) return { income, cost: null, gain: null, pct: null };
+    const cost = round2(each * qty), gain = round2(income - cost);
+    return { income, cost, gain, pct: cost === 0 ? null : (gain / cost) * 100 };
+  }
+  // Toglie n copie: prima le Normali, poi Reverse, poi Holo. Restituisce la voce rimasta (null se vuota) e le copie tolte.
+  function takeCopies(e, n) {
+    const qty = cnt(e && e.qty), take = Math.min(Math.floor(Number(n)) || 0, qty);
+    if (!(take > 0)) return { left: e, taken: null };
+    const q = variantQty(e);
+    let normal = q.normal, reverse = q.reverse, holo = q.holo, rem = take;
+    const dn = Math.min(normal, rem); normal -= dn; rem -= dn;
+    const dr = Math.min(reverse, rem); reverse -= dr; rem -= dr;
+    const dh = Math.min(holo, rem); holo -= dh; rem -= dh;
+    const left = { ...(e || {}) }, leftQty = qty - take;
+    left.qty = leftQty;
+    if (reverse || holo) left.v = { normal, reverse, holo }; else delete left.v;
+    const taken = { qty: take };
+    if (e && COND_IDS.includes(e.cond)) taken.cond = e.cond;
+    const b = buyOf(e); if (b !== null) taken.buy = b;
+    if (dr || dh) taken.v = { normal: dn, reverse: dr, holo: dh };
+    return { left: leftQty > 0 ? left : null, taken };
+  }
+  // Rimette le copie di una vendita annullata, sommando le varianti (max 999). Non tocca cond/buy/nome di una voce esistente.
+  function giveBack(e, back, info) {
+    if (!back || typeof back !== 'object') return e;
+    const bqty = cnt(back.qty); if (!bqty) return e;
+    const oldQty = cnt(e && e.qty), qty = Math.min(999, oldQty + bqty);
+    const q = variantQty(e), b = variantQty(back);
+    const merged = variantQty({ qty, v: { normal: q.normal + b.normal, reverse: q.reverse + b.reverse, holo: q.holo + b.holo } });
+    const r = oldQty > 0 ? { ...e } : { qty };
+    r.qty = qty;
+    if (merged.reverse || merged.holo) r.v = merged; else delete r.v;
+    if (!(oldQty > 0)) {
+      if (COND_IDS.includes(back.cond)) r.cond = back.cond;
+      const bb = parseAmount(back.buy); if (bb !== null) r.buy = bb;
+      if (info && typeof info === 'object') {
+        if (typeof info.name === 'string') r.name = info.name.slice(0, 80);
+        if (typeof info.image === 'string') r.image = info.image.slice(0, 200);
+        if (typeof info.setName === 'string') r.setName = info.setName.slice(0, 80);
+      }
+    }
+    return r;
+  }
+  function spendTotals(coll, sales, valueOf) {
+    const val = typeof valueOf === 'function' ? valueOf : () => null;
+    let costAll = 0, buyN = 0, toFill = 0;
+    for (const e of Object.values(coll || {})) {
+      const b = buyOf(e);
+      if (b === null) { toFill++; continue; }
+      buyN++; costAll += b * cnt(e && e.qty);
+    }
+    costAll = round2(costAll);
+    const g = collGain(coll, val);
+    const owned = { n: buyN, cost: costAll, value: g.n ? g.value : null, gain: g.n ? round2(g.gain) : null, pct: g.n ? g.pct : null, toFill };
+    const list = cleanSales(sales);
+    let copies = 0, income = 0, costSold = 0, gainSold = 0, noCost = 0;
+    for (const s of list) {
+      const x = saleGain(s);
+      copies += cnt(s.qty); income += x.income;
+      if (x.cost === null) noCost++;
+      else { costSold += x.cost; gainSold += x.gain; }
+    }
+    income = round2(income); costSold = round2(costSold); gainSold = round2(gainSold);
+    const sold = { n: list.length, copies, income, cost: costSold, gain: gainSold,
+      pct: costSold === 0 ? null : (gainSold / costSold) * 100, noCost };
+    const spent = round2(owned.cost + sold.cost);
+    return { owned, sold, spent, balance: round2(income - spent) };
+  }
+  function salesRows(sales) {
+    return (Array.isArray(sales) ? sales : []).map((s, i) => ({ s, i }))
+      .sort((a, b) => String((b.s && b.s.day) || '').localeCompare(String((a.s && a.s.day) || '')) || b.i - a.i)
+      .map((x) => x.s);
+  }
+  function salesCSV(sales) {
+    const cell = (v, text) => {
+      let s = String(v ?? '');
+      if (text && /^[=+\-@]/.test(s)) s = "'" + s;
+      return '"' + s.replace(/"/g, '""') + '"';
+    };
+    const num = (v) => (v === null || v === undefined ? '' : String(v).replace('.', ','));
+    const rows = ['data;id;nome;set;copie;pagata_cad;venduta_cad;pagato;incassato;guadagno'];
+    for (const s of salesRows(sales)) {
+      const g = saleGain(s), paid = g.cost === null ? '' : g.cost, gain = g.gain === null ? '' : g.gain;
+      rows.push([cell(s.day, true), cell(s.id, true), cell(s.name, true), cell(s.setName, true), cell(s.qty),
+        cell(num(s.cost)), cell(num(s.price)), cell(num(paid)), cell(num(g.income)), cell(num(gain))].join(';'));
+    }
+    return rows.join('\n');
+  }
+
   /* ---------- v24: ricerca, filtro per set e ordinamento in Collezione ---------- */
   const fold = (s) => String(s ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const COLL_SORTS = [
@@ -1013,8 +1150,9 @@
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
     parseList, addListEntry, csvSplit,
-    parseEUR, wishTarget, wishAlerts,
-    slideIndex, swipeDir, skeleton, scanProgress, sheetDrag,
+    parseEUR, parseAmount, wishTarget, wishAlerts,
+    cleanSale, cleanSales, saleGain, takeCopies, giveBack, spendTotals, salesRows, salesCSV,
+    skeleton, scanProgress, sheetDrag,
     VARIANTS, VARIANT_LABEL, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue,
     pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
