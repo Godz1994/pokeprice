@@ -105,11 +105,17 @@ async function run(browser, base, png, label, opt) {
   const tab = async (t) => { await page.click(`nav [data-tab="${t}"]`); await page.waitForTimeout(250); };
 
   await page.goto(base + '/index.html'); await page.waitForSelector('#view *'); await page.waitForTimeout(600); await shot('home'); await noHScroll('home');
-  // v37: Home fissa: niente carosello, la carta è la più preziosa della collezione, il totale è quello vero
+  // v37: Home fissa con l'isola a cubetti: niente carosello, disegno presente e fermo, cartelli dentro lo schermo e non sovrapposti
   assert.strictEqual(await page.locator('.dots,.bgs,[aria-roledescription="carosello"]').count(), 0, 'nessun carosello');
-  await page.waitForFunction(() => /Appare .+!/.test(document.querySelector('#tgn').textContent));
-  const still = await page.evaluate(async () => { const t = () => document.querySelector('#hx').innerHTML; const a = t(); await new Promise((r) => setTimeout(r, 700)); return a === t() && document.querySelector('#hx').getAnimations({ subtree: true }).length === 0; });
-  assert(still, 'Home ferma');
+  const isle = await page.evaluate(async () => { const c = document.querySelector('#town canvas'), d = () => c.toDataURL().length, a = d(); await new Promise((r) => setTimeout(r, 500));
+    const x = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, s = new Set(); for (let i = 0; i < x.length; i += 404) s.add(x[i] + ',' + x[i + 1] + ',' + x[i + 2]);
+    const R = [...document.querySelectorAll('.place')].map((e) => { const r = e.getBoundingClientRect(); return [r.left, r.top, r.right, r.bottom]; });
+    return { still: a === d() && document.querySelector('#hx').getAnimations({ subtree: true }).length === 0, colors: s.size, n: R.length, out: R.some((r) => r[0] < 0 || r[2] > innerWidth), over: R.some((p, i) => R.some((q, j) => j > i && p[0] < q[2] && q[0] < p[2] && p[1] < q[3] && q[1] < p[3])) }; });
+  assert(isle.still && isle.colors > 100 && isle.n === 5 && !isle.out && !isle.over, 'isola in Home ' + JSON.stringify(isle));
+  for (const [go, want] of [['search', 'search'], ['sets', 'sets'], ['scan', 'scan'], ['coll', 'coll'], ['spese', 'coll']]) { // ogni cartello porta al suo posto
+    await page.click('.p-' + go); await page.waitForTimeout(120); assert.strictEqual(await page.getAttribute('nav button.on', 'data-tab'), want, 'cartello ' + go);
+    if (want === 'coll') assert.strictEqual(await page.getAttribute('#cseg button.on', 'data-c'), go === 'spese' ? 'spese' : 'own', 'voce giusta per ' + go);
+    if (go === 'spese') await page.click('#cseg [data-c="own"]'); await tab('home'); }
   // v25: promemoria backup in Home (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
   assert(/Non hai ancora un backup/.test(await page.textContent('.safe')), 'promemoria backup in Home');
   await page.click('.safe [data-nb="later"]'); assert.strictEqual(await page.locator('.safe .nudge').count(), 0, 'più tardi');
@@ -253,13 +259,13 @@ async function run(browser, base, png, label, opt) {
   assert.strictEqual(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_coll'))['sv08-025'].buy), 2, 'salvato dopo il ripristino');
   await page.click('#cx'); await page.waitForSelector('#crows .row');
 
-  // v37: la Home mostra la carta più preziosa (Rayquaza 400 €) e il valore; toccandola si apre la scheda
-  await tab('home'); await page.waitForFunction(() => /Rayquaza VMAX/.test(document.querySelector('#tgn').textContent));
-  assert(/400,00/.test(await page.textContent('#tgp')), 'prezzo della carta più preziosa'); assert(/€/.test(await page.textContent('#hxt .num')), 'valore in Home'); await shot('home-valore'); await noHScroll('home valore');
-  await page.click('#tagp'); await page.waitForSelector('#bui'); await page.click('#cx');
+  // v37: in Home il valore e le tre carte più preziose (Rayquaza 400 € per prima); toccandola si apre la scheda
+  await tab('home'); assert(/€/.test(await page.textContent('#hxt .num')), 'valore in Home');
+  const t3 = await page.$$eval('.top3 button', (r) => r.map((x) => x.textContent)); assert(t3.length === 3 && /Rayquaza VMAX.*400,00/.test(t3[0]), 'più preziose ' + t3); await shot('home-valore'); await noHScroll('home valore');
+  await page.click('.top3 button >> nth=0'); await page.waitForSelector('#bui'); await page.click('#cx');
   // v37: Spese. Prezzo pagato dalla lista, vendita di una copia, modifica, annullamento
   const ls = (k) => page.evaluate((x) => JSON.parse(localStorage.getItem(x)), k);
-  await page.click('.ens [data-go="spese"]'); await page.waitForSelector('#spsum .ledger'); await noHScroll('spese');
+  await page.click('.p-spese'); await page.waitForSelector('#spsum .ledger'); await noHScroll('spese');
   assert.strictEqual(await page.locator('#pfl .prow').count(), 3, 'tre carte da compilare');
   const pin = page.locator('#pfl .prow[data-id="swsh8-271"] input');
   await pin.fill('boh'); await pin.blur(); assert.strictEqual((await ls('pp_coll'))['swsh8-271'].buy, 200, 'importo non valido non salva');

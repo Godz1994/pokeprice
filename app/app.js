@@ -318,81 +318,48 @@
     bell: '<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.5 2h-15z"/><path d="M10 20.5a2 2 0 0 0 4 0"/>',
   };
   const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
-  let drawHome = null; // ridisegna carta e totale in Home quando si chiude una scheda
+  let drawHome = null; // ridisegna totale e carte in Home quando si chiude una scheda
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  // v37: scena fissa disegnata in SVG (nessun file da scaricare): notte, luna-Poké Ball, erba alta e la carta più preziosa che spunta.
-  const STAR = { id: 'sv08-238', name: 'Pikachu ex', image: 'https://assets.tcgdex.net/en/sv/sv08/238' }; // per chi non ha ancora carte
-  // Fila di fili d'erba larga 1600, sempre uguale (numeri pseudo-casuali con seme fisso). base = quota delle radici.
-  function blades(n, hgt, base, seed, floor) {
-    let k = seed; const r = () => (k = (k * 16807) % 2147483647) / 2147483647, w = 1600 / n, o = (x) => x.toFixed(1);
-    let p = `M0 ${floor}V${base}`;
-    for (let i = 0; i < n; i++) {
-      const x = i * w, tx = x + w / 2 + (r() - 0.5) * w * 2.4, ty = base - hgt * (0.45 + 0.55 * r()), my = base - (base - ty) * 0.55;
-      p += `Q${o(x + w * 0.1)} ${o(my)} ${o(tx)} ${o(ty)}Q${o(x + w * 0.85)} ${o(my)} ${o(x + w)} ${base}`;
-    }
-    return p + `V${floor}Z`;
+  // v37: Home fissa. Un'isola a cubetti (town.js) dove ogni luogo è una sezione dell'app; cambia luce con l'ora del telefono.
+  const PLACES = [['search', 'Cerca'], ['sets', 'Set'], ['coll', 'Collezione'], ['spese', 'Spese'], ['scan', 'Scanner']];
+  let townCv = null, townKey = '';
+  function drawTown() {
+    const box = $('#town'); if (!box) return;
+    const w = box.clientWidth, big = w >= 900, mode = PPTown.modeAt(new Date().getHours());
+    const m = big ? { ...PPTown.fit(w, Math.min(680, Math.max(500, innerHeight - 170)), { x: 0.67, wide: 0.62, sky: 56, foot: 60 }), clouds: [[0.1, 0.1], [0.94, 0.16], [0.36, 0.72], [0.95, 0.74]] }
+      : PPTown.fit(w, Math.max(300, innerHeight * 0.56), { wide: w > 600 ? 0.9 : 1.1 });
+    const key = [w, m.h, mode].join();
+    if (key !== townKey) { townCv = document.createElement('canvas'); townCv.setAttribute('aria-hidden', 'true'); PPTown.draw(townCv, m, mode); townKey = key; } // si ridisegna solo se cambiano misure o luce
+    box.className = 'town ' + mode; box.style.height = m.h + 'px';
+    box.innerHTML = PLACES.map(([go, t]) => { const [x, y] = PPTown.at(go, m); return `<button class="place p-${go}" data-go="${go}" style="left:${x.toFixed(1)}px;top:${y.toFixed(1)}px">${t}</button>`; }).join('');
+    box.prepend(townCv);
   }
-  const eyes = (x, y, g = 13) => `<g transform="translate(${x} ${y})"><ellipse cx="${-g}" rx="5.5" ry="7.5"/><ellipse cx="${g}" rx="5.5" ry="7.5"/><g fill="#10202a"><ellipse cx="${-g + 1}" cy="1" rx="2" ry="4.5"/><ellipse cx="${g - 1}" cy="1" rx="2" ry="4.5"/></g></g>`;
-  let sceneSvg = null;
-  const scene = () => sceneSvg || (sceneSvg = {
-    moon: `<svg class="moon" viewBox="0 0 200 200" aria-hidden="true"><circle cx="100" cy="100" r="100" fill="#f6ead2"/><path d="M0 100a100 100 0 0 1 200 0z" fill="#ef5046"/><g fill="#d63c36"><circle cx="52" cy="54" r="11"/><circle cx="128" cy="28" r="8"/><circle cx="158" cy="66" r="14"/><circle cx="88" cy="40" r="5"/></g><g fill="#e2d2b2"><circle cx="44" cy="136" r="9"/><circle cx="140" cy="160" r="12"/><circle cx="164" cy="128" r="6"/><circle cx="84" cy="172" r="6"/></g><path d="M0 92h200v16H0z" fill="#14233f"/><circle cx="100" cy="100" r="29" fill="#14233f"/><circle cx="100" cy="100" r="17" fill="#f6ead2"/></svg>`,
-    back: `<svg class="gr b" viewBox="0 0 1600 220" aria-hidden="true"><path d="M0 220V92C160 40 300 34 460 78s260 52 420 12 300-58 440-16 200 34 280 14v132z" fill="#1c4a63"/><path d="M0 220V138c180-50 320-34 500-6s300 22 470-10 380-30 630 22v76z" fill="#14394b"/><path d="${blades(120, 66, 170, 7, 220)}" fill="#12404a"/></svg>`,
-    front: `<svg class="gr f" viewBox="0 0 1600 220" aria-hidden="true"><path d="${blades(96, 92, 130, 41, 220)}" fill="#176052"/><g fill="#ffd75e"><g class="m">${eyes(956, 92)}</g>${eyes(1270, 84, 15)}${eyes(250, 90)}${eyes(560, 100, 10)}</g><path d="${blades(84, 84, 168, 977, 220)}" fill="#0f463f"/><path d="${blades(70, 58, 206, 5501, 220)}" fill="#0b2f30"/></svg>`,
-  });
-  // Simboli delle energie, uno per sezione
-  const EN = {
-    bolt: 'M13.5 1.5 4.5 14H11l-1.5 8.5L19.5 9.5H13z', drop: 'M12 1.5C8 7.5 5 11.3 5 15.2a7 7 0 0 0 14 0C19 11.3 16 7.5 12 1.5z',
-    fire: 'M12.6 1.5c.6 3.8-1.4 5.3-3.2 7.5C7.8 11 5.5 12.9 5.5 16c0 3.8 2.9 6.5 6.5 6.5s6.5-2.7 6.5-6.5c0-2.8-1.4-4.6-2.6-6.2-.4 1.5-1.1 2.4-2.2 3 .7-4.2-.2-8.3-1.1-11.3z',
-    leaf: 'M21 2.5C10.5 2.5 3.5 7.8 3.5 14.7c0 1.7.4 3.2 1.1 4.5C8 13.3 12 10 16.5 8.2 12.3 11.5 8.8 15.2 6.6 21c1.1.5 2.4.8 3.9.8C17.8 21.8 21.5 14.3 21 2.5z',
-    coin: 'M12 1.5a10.5 10.5 0 1 0 0 21 10.5 10.5 0 0 0 0-21zm0 4.5 5 6-5 6-5-6z',
-  };
-  const tile = (go, en, title, sub, cls = '') => `<button class="en e-${en} ${cls}" data-go="${go}"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill-rule="evenodd" d="${EN[en]}"/></svg><b>${title}</b><span>${sub}</span></button>`;
+  addEventListener('resize', () => { if (tab === 'home') drawTown(); });
   function viewHome() {
-    const my = nav, sc = scene(), has = Object.keys(coll).length > 0;
-    view.innerHTML = `<section class="hx" id="hx">
-        <div class="scene">${sc.moon}${sc.back}<div class="hcard" id="hcard"></div>${sc.front}
-          <button class="dlg" id="tagp"><b id="tgn"></b><span id="tgp"></span><i aria-hidden="true"></i></button></div>
-        <div class="txt" id="hxt"></div>
-      </section>
-      <div id="walert"></div><div class="safe"></div>
-      <h3 class="sec-h">Dove vuoi andare?</h3>
-      <div class="ens">
-        ${tile('search', 'bolt', 'Cerca', 'Prezzo e andamento di ogni carta')}
-        ${tile('scan', 'fire', 'Scanner', 'Inquadra la carta e aggiungila')}
-        ${tile('sets', 'drop', 'Set', 'Spunta le carte, vedi cosa manca')}
-        ${tile('coll', 'leaf', 'Collezione', 'Le tue carte e i desideri')}
-        ${tile('spese', 'coin', 'Spese', 'Quanto hai pagato, venduto e guadagnato', 'wide')}
-      </div>
-      ${has ? '' : `<h3 class="sec-h">Come si comincia</h3>
-      <div class="steps">
-        <div><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o inquadrala con lo scanner.</span></p></div>
-        <div><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
-        <div><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div>
-      </div>`}
+    const my = nav;
+    view.innerHTML = `<section class="hx" id="hx"><div class="town" id="town"></div><div class="txt" id="hxt"></div></section>
+      <div id="walert"></div><div class="safe"></div><div id="htop"></div>
       <div class="trust"><span>${ico('euro')}Prezzi Cardmarket</span><span>${ico('chart')}Andamento 30 giorni</span><span>${ico('shield')}Nessun account</span></div>
       <div class="foot">Prezzi: medie di mercato Cardmarket (€) e TCGplayer ($) da TCGdex, aggiornate circa una volta al giorno. Non sono offerte in tempo reale. Illustrazioni © dei rispettivi autori; app non ufficiale.</div>`;
-    let star = null;
+    const top3 = () => collStats(coll, cards, valOf).top.slice(0, 3);
     const draw = () => {
-      const ids = Object.keys(coll), top = collStats(coll, cards, valOf).top[0];
-      const s = top ? { ...(coll[top.id] || {}), ...(cards[top.id] || {}), id: top.id, name: top.name, mine: true } : { ...STAR, ...(cards[STAR.id] || {}), id: STAR.id };
-      const price = top ? top.each : priceOf(s.id);
-      if (!star || star !== s.id) { star = s.id;
-        const u = imgCandidates(s, 'high', 'en');
-        $('#hcard').innerHTML = `<img src="${esc(u[0])}" data-alt="${esc(u.slice(1).join('|'))}" alt="" fetchpriority="high">`; }
-      $('#tgn').textContent = `Appare ${s.name}!`;
-      $('#tgp').innerHTML = price === null ? 'Tocca per vedere il prezzo di oggi.' : s.mine ? `È la tua carta più preziosa: <em>${fmtEUR(price)}</em>` : `Su Cardmarket vale circa <em>${fmtEUR(price)}</em>`;
-      const t = totalValue(coll, cards), cta = `<div class="cta"><button class="btn" data-go="scan">${ico('scan')}Scansiona</button><button class="btn sec" data-go="search">${ico('search')}Cerca una carta</button></div>`;
+      const ids = Object.keys(coll), top = top3(), t = totalValue(coll, cards);
+      const cta = `<div class="cta"><button class="btn" data-go="scan">${ico('scan')}Scansiona</button><button class="btn sec" data-go="search">${ico('search')}Cerca una carta</button></div>`;
       $('#hxt').innerHTML = !ids.length ? `<h2>Quanto valgono le tue carte Pokémon?</h2><p>Inquadrane una o cercala per nome: ti dico il suo prezzo di mercato su Cardmarket.</p>${cta}`
         : t.total > 0 ? `<p class="lab">La tua collezione vale</p><h2 class="num">${fmtEUR(t.total)}</h2><p>${t.copies} ${t.copies === 1 ? 'carta' : 'carte'} · ${ids.length} ${ids.length === 1 ? 'diversa' : 'diverse'}${t.missing ? ` · ${t.missing} senza prezzo` : ''}</p>${cta}`
         : `<p class="lab">La tua collezione</p><h2 class="num">${t.copies} ${t.copies === 1 ? 'carta' : 'carte'}</h2><p>Apri Collezione per aggiornare i prezzi e vedere quanto vale.</p>${cta}`;
+      $('#htop').innerHTML = !ids.length ? `<h3 class="sec-h">Come si comincia</h3><div class="steps">
+          <div><i>1</i><p style="margin:0"><b>Trova la carta</b><span>Cercala per nome o inquadrala con lo scanner.</span></p></div>
+          <div><i>2</i><p style="margin:0"><b>Aggiungila alla collezione</b><span>Indica quante copie hai e in che condizione.</span></p></div>
+          <div><i>3</i><p style="margin:0"><b>Segui il valore</b><span>Il totale si aggiorna con i prezzi di mercato.</span></p></div></div>`
+        : top.length ? `<h3 class="sec-h">Le tue più preziose</h3><div class="top3">${top.map((x) => `<button data-id="${esc(x.id)}">${img({ ...(coll[x.id] || {}), ...(cards[x.id] || {}), id: x.id }, 'low', x.id)}<b>${esc(x.name)}</b><span>${fmtEUR(x.each)}</span></button>`).join('')}</div>` : '';
     };
-    draw(); drawHome = draw;
-    const openStar = () => openCard(star);
-    $('#tagp').onclick = openStar; $('#hcard').onclick = openStar;
-    view.querySelectorAll('.ens [data-go]').forEach((b) => (b.onclick = () => go(b.dataset.go)));
-    $('#hxt').onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
+    drawTown(); draw(); drawHome = draw;
+    $('#hx').onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
+    $('#htop').onclick = (e) => { const b = e.target.closest('[data-id]'); if (b) openCard(b.dataset.id); };
     drawWishAlert(); drawNudges();
-    getCard(star).then(() => { if (my !== nav || tab !== 'home') return; flushCards(); draw(); }).catch(() => {});
+    const old = top3().map((x) => x.id).filter((id) => !(cards[id] && Date.now() - cards[id].t < TTL));
+    if (old.length) pool(old, (id) => getCard(id), 3).then(() => { if (my !== nav || tab !== 'home') return; flushCards(); draw(); });
   }
   // Vai a una sezione; 'spese' è una voce della Collezione
   function go(t) {

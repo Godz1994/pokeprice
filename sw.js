@@ -1,5 +1,5 @@
 const CACHE = 'pokeprice-v37';
-const SHELL = ['./', 'index.html', 'app/style.css', 'app/lib.js', 'app/app.js', 'manifest.webmanifest', 'app/icon-192.png', 'app/icon-512.png'];
+const SHELL = ['./', 'index.html', 'app/style.css', 'app/lib.js', 'app/town.js', 'app/app.js', 'manifest.webmanifest', 'app/icon-192.png', 'app/icon-512.png'];
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path');
 function build(root) {
   const rd = (f) => fs.readFileSync(path.join(root, 'app', f), 'utf8').replace(/\r\n/g, '\n');
-  const local = /^(style\.css|lib\.js|app\.js|icon-\d+\.png)$/;
+  const local = /^(style\.css|lib\.js|town\.js|app\.js|icon-\d+\.png)$/;
   return {
     'index.html': rd('index.html').replace(/(src|href)="([^"]+)"/g, (m, a, u) => (local.test(u) ? `${a}="app/${u}"` : m)),
     'manifest.webmanifest': rd('manifest.webmanifest').replace(/"src": "/g, '"src": "app/'),
