@@ -34,8 +34,22 @@ function card(id) {
     pricing: { cardmarket: { updated: '2026-12-03T00:00:00.000Z', unit: 'EUR', avg: p, low: p * 0.8, trend: p, avg1: p, avg7: p * 0.95, avg30: p * 0.9, 'avg-holo': p * 1.5, 'trend-holo': p * 1.5, 'low-holo': p * 1.2 },
       tcgplayer: { updated: '2026-12-03', unit: 'USD', normal: { marketPrice: p * 1.1 } } } };
 }
+// v39: carte giapponesi finte (i nomi e gli elenchi mancanti vengono dai dati veri di ja-data.js)
+const JA = { SV2a: { name: 'ポケモンカード151', official: 165, total: 210, cards: [['001', 'フシギダネ', 1], ['025', 'ピカチュウ', 25], ['173', 'ピカチュウ', 25]] }, XY2: { name: 'ワイルドブレイズ', official: 80, total: 80, cards: [] }, ADV2: { name: '砂漠のきせき', official: 53, total: 53, cards: [] },
+  SV6a: { name: 'ナイトワンダラー', official: 64, total: 94, cards: [['020', 'ヨノワール', 477]] }, SV7a: { name: '楽園ドラゴーナ', official: 64, total: 94, cards: [['020', 'ラティオス', 381]] } };
+const jaBrief = (sid, c) => ({ id: sid + '-' + c[0], localId: c[0], name: c[1], image: 'https://assets.tcgdex.net/ja/SV/' + sid + '/' + c[0] });
+function apiJa(u, p) {
+  const head = (k) => ({ id: k, name: JA[k].name, cardCount: { official: JA[k].official, total: JA[k].total } }), all = Object.keys(JA).flatMap((k) => JA[k].cards.map((c) => [k, c]));
+  if (p === '/sets') return Object.keys(JA).map(head);
+  let m;
+  if ((m = p.match(/^\/sets\/([^/]+)$/))) return JA[m[1]] ? { ...head(m[1]), cards: JA[m[1]].cards.map((c) => jaBrief(m[1], c)) } : null;
+  if ((m = p.match(/^\/cards\/([^/]+)$/))) { const x = all.find(([k, c]) => k + '-' + c[0] === m[1]); return x ? { ...jaBrief(...x), rarity: 'Common', dexId: [x[1][2]], set: head(x[0]), variants: { normal: true }, pricing: { cardmarket: { updated: '2026-12-03T00:00:00.000Z', unit: 'EUR', trend: 12, avg: 12, avg1: 12, avg7: 12, avg30: 12, low: 9 } } } : null; }
+  if (p === '/cards') { const n = u.searchParams.get('name'), d = (u.searchParams.get('dexId') || '').replace('eq:', ''); return all.filter(([, c]) => (n ? c[1].includes(n) : String(c[2]) === d)).map((x) => jaBrief(...x)); }
+  return null;
+}
 function api(url) {
   const u = new URL(url), p = u.pathname.replace(/^\/v2\/(en|it)/, '');
+  if (/^\/v2\/ja\//.test(u.pathname)) return apiJa(u, u.pathname.slice(6));
   if (p === '/sets') return SETS.map((s) => ({ id: s.id, name: s.name, logo: `https://assets.tcgdex.net/en/${s.serie}/${s.id}/logo`, cardCount: { official: s.official, total: s.total } }));
   let m;
   if ((m = p.match(/^\/sets\/([^/]+)$/))) {
@@ -116,8 +130,13 @@ async function run(browser, base, png, label, opt) {
     await page.click('.p-' + go); await page.waitForTimeout(120); assert.strictEqual(({ Cerca: 'search', Set: 'sets', Scanner: 'scan', Collezione: 'coll' })[await page.textContent('#title')], want, 'cartello ' + go);
     if (want === 'coll') assert.strictEqual(await page.getAttribute('#cseg button.on', 'data-c'), go === 'spese' ? 'spese' : 'own', 'voce giusta per ' + go);
     if (go === 'spese') await page.click('#cseg [data-c="own"]'); await tab('home'); }
-  // v25: promemoria backup in Home (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
-  assert(/Non hai ancora un backup/.test(await page.textContent('.safe')), 'promemoria backup in Home');
+  // v39: in Home nessun importo e nessun promemoria, solo il diorama alto quanto lo schermo; si tocca anche l'oggetto sopra il cartello
+  assert(!/€/.test(await page.evaluate(() => document.body.innerText)) && await page.locator('.nudge, .num, .top3').count() === 0, 'Home senza importi');
+  const fill = await page.evaluate(() => { const r = document.querySelector('#town').getBoundingClientRect(); return innerHeight - r.bottom; }); assert(Math.abs(fill) < 3, 'diorama a tutto schermo ' + fill);
+  { const r = await page.locator('.p-sets').boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y - 40); await page.waitForTimeout(150); assert.strictEqual(await page.textContent('#title'), 'Set', 'tocco sull’oggetto'); }
+  await tab('coll');
+  // v25: promemoria backup in Collezione (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
+  assert(/Non hai ancora un backup/.test(await page.textContent('.safe')), 'promemoria backup in Collezione');
   await page.click('.safe [data-nb="later"]'); assert.strictEqual(await page.locator('.safe .nudge').count(), 0, 'più tardi');
   assert(await page.evaluate(() => JSON.parse(localStorage.getItem('pp_bsnooze')) > Date.now() + 6 * 864e5), 'rinvio 7 giorni');
   await page.evaluate(() => localStorage.removeItem('pp_bsnooze'));
@@ -260,9 +279,7 @@ async function run(browser, base, png, label, opt) {
   await page.click('#cx'); await page.waitForSelector('#crows .row');
 
   // v37: in Home il valore e le tre carte più preziose (Rayquaza 400 € per prima); toccandola si apre la scheda
-  await tab('home'); assert(/€/.test(await page.textContent('#hxt .num')), 'valore in Home');
-  const t3 = await page.$$eval('.top3 button', (r) => r.map((x) => x.textContent)); assert(t3.length === 3 && /Rayquaza VMAX.*400,00/.test(t3[0]), 'più preziose ' + t3); await shot('home-valore'); await noHScroll('home valore');
-  await page.click('.top3 button >> nth=0'); await page.waitForSelector('#bui'); await page.click('#cx');
+  await tab('home'); assert(!/€/.test(await page.evaluate(() => document.querySelector('#view').innerText)), 'Home senza importi anche con i prezzi caricati'); await shot('home-prezzi'); await noHScroll('home');
   // v37: Spese. Prezzo pagato dalla lista, vendita di una copia, modifica, annullamento
   const ls = (k) => page.evaluate((x) => JSON.parse(localStorage.getItem(x)), k);
   await page.click('.p-spese'); await page.waitForSelector('#spsum .ledger'); await noHScroll('spese');
@@ -361,7 +378,7 @@ async function run(browser, base, png, label, opt) {
   }
   await page.waitForFunction(() => /oggi/.test(document.querySelector('#bstat').textContent));
   await noHScroll('backup'); await shot('backup');
-  await tab('home'); await page.waitForTimeout(200);
+  await page.click('#cseg [data-c="own"]'); await page.waitForSelector('#crows .row');
   if (ios) assert(/Aggiungi PokéPrice alla schermata Home/.test(await page.textContent('.safe')), 'invito Home su iPhone');
   else assert.strictEqual(await page.locator('.safe .nudge').count(), 0, 'nessun promemoria dopo il backup');
 
@@ -438,6 +455,23 @@ async function run(browser, base, png, label, opt) {
   await p2.click('.p-scan'); await p2.waitForSelector('.nolive');
   assert(/indirizzo https/.test(await p2.textContent('.nolive')) && await p2.locator('#live').count() === 0 && await p2.locator('#shot').count() === 1, 'spiegazione senza https');
   await p2.close();
+  // v39: carte giapponesi. I dati si caricano solo scegliendo la lingua; set, ricerca in italiano, numero, scheda e raccolta
+  assert.strictEqual(await page.evaluate(() => typeof window.PPJA), 'undefined', 'dati giapponesi non caricati prima');
+  await page.selectOption('#lang', 'ja'); await page.waitForFunction(() => window.PPJA); await tab('sets'); await page.waitForFunction(() => /Pokémon Card 151 · JP/.test(document.querySelector('#view').textContent));
+  await shot('ja-set'); await noHScroll('set giapponesi'); const jv = await page.textContent('#view'); assert(/Wild Blaze · JP/.test(jv) && /elenco non disponibile/.test(jv) && !/ja:/.test(jv), 'elenco dei set giapponesi');
+  const find = async (q) => { await tab('search'); await page.fill('#q', q); await page.keyboard.press('Enter'); };
+  await find('pikachu'); await page.waitForSelector('[data-id="ja:SV2a-025"]'); const jq = await page.$$eval('#view [data-id]', (e) => e.map((x) => x.dataset.id)); assert(jq.includes('ja:SV2a-173') && jq.every((x) => x.startsWith('ja:')), 'ricerca giapponese ' + jq.slice(0, 5)); await shot('ja-cerca'); await noHScroll('ricerca giapponese');
+  await find('ピカチュウ'); await page.waitForSelector('[data-id="ja:SV2a-025"]');
+  await find('25/165'); await page.waitForFunction(() => document.querySelectorAll('#res .card').length === 1); await page.click('#res [data-id="ja:SV2a-025"]'); await page.waitForFunction(() => /ピカチュウ/.test(document.body.textContent) && /12,00/.test(document.body.textContent)); await shot('ja-carta');
+  assert(/Pikachu/.test(await page.evaluate(() => document.body.innerText)) && !/ja:SV2a/.test(await page.evaluate(() => document.body.innerText)), 'scheda giapponese');
+  const cmj = await page.$eval('a[href*="cardmarket"]', (a) => decodeURIComponent(a.href)); assert(/Pikachu.*SV2a.*025/.test(cmj), 'link Cardmarket ' + cmj); await page.click('#cx'); await page.waitForTimeout(500);
+  // scanner giapponese: due set con lo stesso totale e figure che non aiutano (camera finta) → sceglie chi ha la carta, mai da solo
+  await tab('scan'); await page.evaluate(() => { window.__ocr = '020/064'; window.__cam = 'ok'; }); await page.click('#live'); await page.waitForSelector('.lalts:not([hidden])', { timeout: 15000 });
+  const al = await page.textContent('.lalts'); assert(/Night Wanderer/.test(al) && /Paradise Dragona/.test(al) && /Nessuna di queste/.test(al), 'scelta tra set giapponesi ' + al); await shot('ja-scelta');
+  assert.strictEqual(await page.evaluate(() => Object.keys(window.__pp.coll).filter((k) => k.startsWith('ja:')).length), 0, 'niente aggiunto da solo');
+  await page.click('.lalts .lc:has-text("Night Wanderer")'); await page.waitForFunction(() => /Dusknoir/.test((document.querySelector('.lres') || {}).textContent || '')); await page.click('.ladd');
+  await page.waitForFunction(() => window.__pp.coll['ja:SV6a-020']); await page.evaluate(() => { window.__ocr = ''; }); await page.click('.lx'); await page.waitForSelector('.live', { state: 'detached' });
+
   await tab('home'); await page.waitForTimeout(300);
 
   assert.deepStrictEqual(errors, [], `${label}: errori in console`);

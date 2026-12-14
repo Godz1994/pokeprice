@@ -85,35 +85,6 @@ t('backup: soglia desideri (codice e JSON) compatibile', ()=>{ const st={coll:{'
   const old=PP.parseBackup(Buffer.from(JSON.stringify({c:{'a-1':2},w:['b-1']})).toString('base64')); assert.deepStrictEqual(old.wish,{'b-1':{}});
   const m=PP.mergeImport({coll:{},wish:{'b-1':{name:'X'}},hist:{}},{coll:{},wish:{'b-1':{target:3}},hist:{}},'merge'); assert.strictEqual(m.wish['b-1'].target,3); assert.strictEqual(m.wish['b-1'].name,'X');
   const m2=PP.mergeImport({coll:{},wish:{'b-1':{target:2}},hist:{}},{coll:{},wish:{'b-1':{target:3}},hist:{}},'merge'); assert.strictEqual(m2.wish['b-1'].target,2); });
-// v19 importazione elenchi
-t('parseList: testo libero', ()=>{ const r=PP.parseList('Pikachu 025/165\n\n# commento\n2x Charizard ex 199/165\nMew ex 151/165 x3\n025/165\nSVP 050\nSWSH074\nCharizard ex\n123\n?!');
-  assert.strictEqual(r.length,9);
-  assert.deepStrictEqual(r[0].info,{kind:'num',prefix:'',num:'025',total:'165',totalPrefix:''}); assert.strictEqual(r[0].name,'Pikachu'); assert.strictEqual(r[0].qty,1); assert.strictEqual(r[0].line,1);
-  assert.strictEqual(r[1].qty,2); assert.strictEqual(r[1].name,'Charizard ex'); assert.strictEqual(r[1].info.num,'199'); assert.strictEqual(r[1].line,4);
-  assert.strictEqual(r[2].qty,3); assert.strictEqual(r[2].name,'Mew ex');
-  assert.strictEqual(r[3].name,''); assert.strictEqual(r[3].info.total,'165');
-  assert.deepStrictEqual(r[4].info,{kind:'promo',prefix:'SVP',num:'050'}); assert.deepStrictEqual(r[5].info,{kind:'promo',prefix:'SWSH',num:'074'});
-  assert.strictEqual(r[6].info,undefined); assert.strictEqual(r[6].name,'Charizard ex');
-  assert(r[7].bad); assert(r[8].bad); });
-t('parseList: prefissi e quantità strane', ()=>{ const r=PP.parseList('Pikachu TG05/TG30\n0x Mew 1/1\n1000 x Mew 2/2\nPikachu (025/165) ×2');
-  assert.deepStrictEqual(r[0].info,{kind:'num',prefix:'TG',num:'05',total:'30',totalPrefix:'TG'}); assert.strictEqual(r[1].qty,1); assert.strictEqual(r[3].qty,2); assert.strictEqual(r[3].name,'Pikachu');
-  assert.strictEqual(r[2].qty,1); assert(r[2].info); });
-t('parseList: nostro CSV collezione e mancanti', ()=>{ const coll={'sv01-025':{qty:3,cond:'LP',v:{normal:1,reverse:2,holo:0}},'svp-050':{qty:1}};
-  const lines=['id;nome;set;quantita;condizione;prezzo_eur;totale_eur;normale;reverse;holo'];
-  for (const [id,e] of Object.entries(coll)) lines.push([id,'Pika; "chu"','Set',e.qty,PP.condOf(e),'','',...Object.values(PP.variantQty(e))].map(v=>`"${String(v).replace(/"/g,'""')}"`).join(';'));
-  const r=PP.parseList(lines.join('\n')); assert.strictEqual(r.length,2);
-  assert.strictEqual(r[0].id,'sv01-025'); assert.strictEqual(r[0].qty,3); assert.strictEqual(r[0].cond,'LP'); assert.deepStrictEqual(r[0].v,{normal:1,reverse:2,holo:0}); assert.strictEqual(r[0].name,'Pika; "chu"');
-  assert.strictEqual(r[1].id,'svp-050'); assert.strictEqual(r[1].cond,'NM'); assert.strictEqual(r[1].v,undefined);
-  const mc=PP.missingCSV('Base',[{id:'base1-4',localId:'4',name:'Charizard'},{id:'base1-5',localId:'5',name:'X'}],{'base1-5':{qty:1}},{});
-  const r2=PP.parseList(mc); assert.strictEqual(r2.length,1); assert.strictEqual(r2[0].id,'base1-4'); assert.strictEqual(r2[0].qty,1);
-  const r3=PP.parseList('id;nome\n"<script>";"x"'); assert(r3[0].bad);
-  assert.strictEqual(PP.parseList(Array(300).fill('Pikachu 1/2').join('\n')).length,200); assert.deepStrictEqual(PP.parseList(null),[]); });
-t('addListEntry: somma senza toccare le scelte esistenti', ()=>{ const c={name:'Pikachu',image:'img',setName:'S'};
-  assert.deepStrictEqual(PP.addListEntry(undefined,{qty:2},c),{qty:2,name:'Pikachu',image:'img',setName:'S'});
-  assert.strictEqual(PP.addListEntry(undefined,{qty:1,cond:'LP'},c).cond,'LP'); assert.strictEqual(PP.addListEntry(undefined,{qty:1,cond:'NM'},c).cond,undefined);
-  const ex=PP.addListEntry({qty:2,cond:'EX',v:{normal:0,reverse:2,holo:0}},{qty:1,cond:'PO',v:{normal:0,reverse:0,holo:1}},c); assert.strictEqual(ex.qty,3); assert.strictEqual(ex.cond,'EX'); assert.deepStrictEqual(ex.v,{normal:1,reverse:2,holo:0});
-  assert.deepStrictEqual(PP.addListEntry(undefined,{qty:3,v:{normal:1,reverse:2,holo:0}},null),{qty:3,v:{normal:1,reverse:2,holo:0}});
-  assert.strictEqual(PP.addListEntry({qty:998},{qty:5},null).qty,999); });
 // v20 storico prezzi per carta
 t('dayNum/dayLabel', ()=>{ const d=PP.dayNum(new Date(2026,11,4,23,59)); assert.strictEqual(d,PP.dayNum(new Date(2026,11,4,0,1))); assert.strictEqual(PP.dayNum(new Date(2026,11,5,0,1))-d,1); assert.strictEqual(PP.dayLabel(d),'4 dic 2026'); assert.strictEqual(PP.dayNum('boh'),null); });
 t('pushPricePoint: un punto al giorno, immutabile', ()=>{ const m0={}; const m1=PP.pushPricePoint(m0,'a-1',10.5,100); assert.deepStrictEqual(m0,{}); assert.deepStrictEqual(m1['a-1'],[[100,1050]]);
@@ -151,7 +122,6 @@ t('buy: backup vecchi senza b restano validi', ()=>{ const old=Buffer.from(JSON.
 t('buy: varianti e import non lo perdono', ()=>{ const r=PP.setVariantQty({qty:1,buy:2},'reverse',1); assert.strictEqual(r.buy,2); const m=PP.mergeImport({coll:{'a-1':{qty:1}},wish:{},hist:{}},{coll:{'a-1':{qty:1,buy:5}},wish:{},hist:{}},'merge'); assert.strictEqual(m.coll['a-1'].buy,5); });
 t('entryGain', ()=>{ const g=PP.entryGain({qty:2,buy:5},14); assert.strictEqual(g.cost,10); assert.strictEqual(g.gain,4); assert.strictEqual(Math.round(g.pct),40); assert.strictEqual(PP.entryGain({qty:2},14),null); assert.strictEqual(PP.entryGain({qty:2,buy:5},null),null); const l=PP.entryGain({qty:1,buy:10},6); assert.strictEqual(l.gain,-4); });
 t('collGain: solo carte con acquisto e valore', ()=>{ const coll={'a-1':{qty:1,buy:10},'a-2':{qty:3,buy:1},'a-3':{qty:1},'a-4':{qty:1,buy:2}}; const val={'a-1':12,'a-2':6,'a-3':50,'a-4':null}; const g=PP.collGain(coll,(id)=>val[id]); assert.strictEqual(g.n,2); assert.strictEqual(g.noVal,1); assert.strictEqual(g.cost,13); assert.strictEqual(g.gain,5); assert.strictEqual(PP.collGain({'a-3':{qty:1}},()=>1).n,0); });
-t('elenco CSV con acquisto_eur', ()=>{ const r=PP.parseList('id;nome;quantita;acquisto_eur\nsv1-1;Pikachu;2;"1,20"'); assert.strictEqual(r[0].buy,1.2); const e=PP.addListEntry(null,r[0],{name:'Pikachu'}); assert.strictEqual(e.buy,1.2); const e2=PP.addListEntry({qty:1,buy:9},r[0],null); assert.strictEqual(e2.buy,9); });
 // v24 ricerca/filtri collezione
 const INFO={'sv1-1':{name:'Pikachu',setName:'Scarlatto e Violetto',value:3,gain:1},'sv1-2':{name:'Pokémon Center Lady',setName:'Scarlatto e Violetto',value:null,gain:null},'swsh7-218':{name:'Rayquaza VMAX',setName:'Evolving Skies',value:400,gain:-20},'sv1-10':{name:'Arcanine',setName:'Scarlatto e Violetto',value:3,gain:null}};
 const ids=Object.keys(INFO), inf=(id)=>INFO[id];
@@ -246,4 +216,11 @@ t('salesRows: giorno decrescente, a parità l ultimo inserito prima', ()=>{ cons
 t('salesCSV: intestazione, virgole, virgolette e formule', ()=>{ const out=PP.salesCSV([mkSale({k:'x',name:'Pikachu "ex"',setName:'=Set',qty:2,cost:0.1,price:0.2})]).split('\n'); assert.strictEqual(out[0],'data;id;nome;set;copie;pagata_cad;venduta_cad;pagato;incassato;guadagno'); assert(out[1].includes('"Pikachu ""ex"""')); assert(out[1].includes('"\'=Set"')); assert(out[1].includes('"0,1"') && out[1].includes('"0,2"')); assert.strictEqual(PP.salesCSV([]).split('\n').length,1); });
 t('backup: vendite in toCode/parseBackup e compatibilità', ()=>{ const code=PP.toCode({coll:{'a-1':{qty:1}},wish:{},sales:[mkSale({k:'s1'})]}); assert.strictEqual(PP.parseBackup(code).sales[0].k,'s1'); const old=PP.toCode({coll:{'a-1':{qty:1}},wish:{}}); assert.strictEqual(PP.parseBackup(old).sales.length,0); assert.strictEqual(JSON.parse(Buffer.from(old,'base64').toString()).s,undefined); assert.strictEqual(PP.parseBackup(PP.toCode({coll:{},sales:[mkSale({k:'s2'})]})).sales.length,1); assert.strictEqual(PP.parseBackup(JSON.stringify({coll:{},sales:[mkSale({k:'s3'})]})).sales[0].k,'s3'); assert.strictEqual(PP.parseBackup(JSON.stringify({coll:{},s:[mkSale({k:'s4'})]})).sales[0].k,'s4'); });
 t('mergeImport: vendite unite per k e conservate nei backup vecchi', ()=>{ const cur={coll:{},wish:{},hist:{},sales:[mkSale({k:'a',name:'Cur'}),mkSale({k:'old'})]}; const inc={coll:{},wish:{},hist:{},sales:[mkSale({k:'b',name:'Inc'}),mkSale({k:'a',name:'Altro'})]}; const m=PP.mergeImport(cur,inc,'merge'); assert.deepStrictEqual(m.sales.map(x=>x.k),['a','old','b']); assert.strictEqual(m.sales[0].name,'Cur'); const r=PP.mergeImport(cur,{coll:{},wish:{},hist:{},sales:[mkSale({k:'z'})]},'replace'); assert.deepStrictEqual(r.sales.map(x=>x.k),['z']); const keep=PP.mergeImport(cur,{coll:{},wish:{},hist:{}},'replace'); assert.deepStrictEqual(keep.sales.map(x=>x.k),['a','old']); const fromOld=PP.parseBackup('{"coll":{"a-1":{"qty":1}},"wish":{}}'); assert.strictEqual(fromOld.sales.length,0); const one={coll:{},wish:{},hist:{},sales:[mkSale({k:'a'})]}; const kept=PP.mergeImport(one,fromOld,'replace'); assert.strictEqual(kept.sales.length,1); assert.strictEqual(kept.sales[0].k,'a'); });
-console.log('OK', n, 'test passati (v38)');
+t('v39: figura e zone giapponesi', () => {
+  const img = (f) => { const a = new Uint8ClampedArray(22 * 30 * 4); for (let i = 0; i < a.length; i += 4) { const v = f(i / 4); a[i] = v; a[i + 1] = v / 2; a[i + 2] = 255 - v; a[i + 3] = 255; } return a; };
+  const a = img((i) => (i * 37) % 200), b = img((i) => ((i * 37) % 200) * 0.7 + 20), c = img((i) => (i * i * 13) % 211);
+  assert(PP.artScore(a, a) > 0.999 && PP.artScore(a, b) > 0.98, 'la luce non conta'); assert(PP.artScore(a, c) < 0.5); assert.strictEqual(PP.artScore(a, img(() => 9)), 0);
+  assert.strictEqual(PP.artPick([0.2, 0.93, null]), 1); assert.strictEqual(PP.artPick([0.95, 0.81]), 0); assert.strictEqual(PP.artPick([0.7, 0.62]), -1); assert.strictEqual(PP.artPick([0.4]), -1); assert.strictEqual(PP.artPick([null, null]), -1);
+  const s = { x: 0, y: 0, w: 1000, h: 1000 }; assert.strictEqual(PP.liveStrips(s).num.length, 4); assert.strictEqual(PP.liveStrips(s, true).num[0].x, 200);
+});
+console.log('OK', n, 'test passati (v39)');

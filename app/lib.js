@@ -595,83 +595,6 @@
     return dy >= lim || (dy >= 40 && +v >= 0.6);
   }
 
-  /* ---------- v19: importazione da elenchi di testo ---------- */
-  // Celle di una riga CSV separata da ";" (virgolette doppie come nel nostro export)
-  function csvSplit(line) {
-    const out = []; let cur = '', q = false;
-    for (let i = 0; i < line.length; i++) {
-      const ch = line[i];
-      if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
-      else if (ch === '"') q = true;
-      else if (ch === ';') { out.push(cur.trim()); cur = ''; }
-      else cur += ch;
-    }
-    out.push(cur.trim()); return out;
-  }
-  const LIST_MAX = 200;
-  const ID_RE = /^[A-Za-z0-9][A-Za-z0-9.]*(?:-[A-Za-z0-9.]+)+$/;
-  // Un elenco incollato -> righe riconosciute. Formati: i nostri CSV (collezione e "mancanti", con intestazione)
-  // e testo libero, una carta per riga: "Pikachu 025/165", "025/165", "SVP 050", "SWSH074", nome da solo;
-  // quantità opzionale "2x …", "2 x …", "… x2", "… ×2". Righe vuote e commenti (#, //) ignorati.
-  // Ogni voce: { line, raw, qty, id? | info?, name, cond?, v? } oppure { line, raw, bad: true }.
-  function parseList(text) {
-    const lines = String(text || '').replace(/\r/g, '').split('\n');
-    const out = []; let cols = null;
-    for (let i = 0; i < lines.length && out.length < LIST_MAX; i++) {
-      const raw = lines[i].trim(); const line = i + 1;
-      if (!raw || /^(#|\/\/)/.test(raw)) continue;
-      if (raw.includes(';')) {
-        const cells = csvSplit(raw), low = cells.map((c) => c.toLowerCase());
-        if (low.includes('id') && (low.includes('nome') || low.includes('quantita'))) { cols = low; continue; } // intestazione
-        if (cols) {
-          const get = (k) => { const j = cols.indexOf(k); return j >= 0 ? cells[j] || '' : ''; };
-          const id = get('id');
-          if (!ID_RE.test(id)) { out.push({ line, raw, bad: true }); continue; }
-          const e = { line, raw, id, qty: cnt(get('quantita') || 1) || 1, name: get('nome') };
-          const cd = get('condizione').toUpperCase(); if (COND_IDS.includes(cd)) e.cond = cd;
-          const bu = parseEUR(get('acquisto_eur')); if (bu !== null) e.buy = bu; // v24
-          if (cols.includes('reverse') || cols.includes('holo')) {
-            const r = cnt(get('reverse')), h = cnt(get('holo'));
-            if (r || h) { const q = variantQty({ qty: e.qty, v: { reverse: r, holo: h } }); e.v = q; }
-          }
-          out.push(e); continue;
-        }
-      }
-      let s = raw.replace(/;/g, ' ').replace(/\s+/g, ' '), qty = 1, m;
-      if ((m = s.match(/^(\d{1,3})\s?[x×]\s+(.+)$/i))) { qty = +m[1]; s = m[2]; }
-      else if ((m = s.match(/^(.+?)\s+[x×]\s?(\d{1,3})$/i))) { qty = +m[2]; s = m[1]; }
-      qty = cnt(qty) || 1;
-      let info = null, rest = s;
-      if ((m = s.match(/(^|[\s#(])([A-Z]{2,3})?(\d{1,3})\s*\/\s*([A-Z]{2,3})?(\d{1,3})(?![\d/])/i))) {
-        info = { kind: 'num', prefix: (m[2] || '').toUpperCase(), num: m[3], total: m[5], totalPrefix: (m[4] || '').toUpperCase() };
-        rest = (s.slice(0, m.index) + m[1] + s.slice(m.index + m[0].length));
-      } else if ((m = s.match(/(^|[\s#(])(SWSH|SVP|HGSS|MEP|SV|SM|XY|BW|DP|ME)\s?-?\s?(\d{1,4}[a-z]?)(?![\d])/i))) {
-        info = { kind: 'promo', prefix: m[2].toUpperCase(), num: m[3] };
-        rest = (s.slice(0, m.index) + m[1] + s.slice(m.index + m[0].length));
-      }
-      const name = rest.replace(/[()#·|,\-–]+/g, ' ').replace(/\s+/g, ' ').trim();
-      if (!info && (!/[a-zà-ü]{2}/i.test(name))) { out.push({ line, raw, bad: true }); continue; }
-      const e = { line, raw, qty, name };
-      if (info) e.info = info;
-      out.push(e);
-    }
-    return out;
-  }
-  // Voce della collezione dopo aver aggiunto una riga dell'elenco (le copie si sommano; condizione e varianti
-  // dell'elenco valgono solo se la carta non c'era già, per non cambiare quelle che l'utente ha impostato).
-  function addListEntry(prev, item, card) {
-    const base = prev && prev.qty > 0 ? { ...prev } : {};
-    const had = cnt(base.qty);
-    const qty = Math.min(999, had + (cnt(item.qty) || 1));
-    let r = { ...base, qty };
-    if (card) { r.name = card.name || r.name; if (card.image) r.image = card.image; if (card.setName) r.setName = card.setName; }
-    if (!had && item.cond && item.cond !== DEFAULT_COND) r.cond = item.cond;
-    if (had && r.v) { const q = variantQty(prev); q.normal += qty - had; r.v = q; }
-    else if (!had && item.v && (item.v.reverse || item.v.holo)) r.v = { ...variantQty({ qty, v: item.v }) };
-    if (!had && parseEUR(item.buy) !== null) r.buy = parseEUR(item.buy);
-    return r;
-  }
-
   /* ---------- v20: storico prezzi per singola carta (salvato solo sul dispositivo) ---------- */
   // Formato pp_phist: { id: [[giorno, centesimi], ...] } con giorno = giorni dal 1/1/1970 (data locale).
   // Un punto al giorno per carta (l'ultimo della giornata vince), al massimo PH_MAX punti.
@@ -808,10 +731,31 @@
     { a: 0.6, t: 0.875, b: 0.96, d: 0.955, w: 800, psm: '11' }, { a: 0.1, t: 0.878, b: 0.42, d: 0.93, w: 600, psm: '11', wl: true },
   ];
   const NAME_ZONE = { a: 0.05, t: 0.07, b: 0.75, d: 0.135, w: 900, psm: '6' }, NAME_ZONE2 = { ...NAME_ZONE, t: 0.1, b: 0.9, d: 0.18 }; // la seconda per gli Allenatori
-  function liveStrips(src) {
+  // Carte giapponesi: davanti al numero ci sono la sigla del set e la lettera in un riquadro, quindi serve una zona più stretta
+  // (scelta su 44 carte vere di 44 set: 26 lette contro 16); nelle più vecchie il numero è a destra.
+  const JA_NUM = { a: 0.2, t: 0.875, b: 0.37, d: 0.915, w: 480, psm: '7' };
+  const ZONES_JA = [JA_NUM, { ...JA_NUM, a: 0.19, t: 0.885, b: 0.36, d: 0.935 }, { a: 0.6, t: 0.87, b: 0.96, d: 0.925, w: 800, psm: '11' }, { ...JA_NUM, b: 0.36, d: 0.92, wl: true }, ZONES[0]];
+  // Somiglianza fra due figure piccole (RGBA, stesse misure): 1 = uguali. Ogni colore è confrontato rispetto alla sua media, così luce e tinta contano poco.
+  function artScore(a, b) {
+    let sum = 0;
+    for (let k = 0; k < 3; k++) {
+      let ma = 0, mb = 0, n = 0; for (let i = k; i < a.length; i += 4) { ma += a[i]; mb += b[i]; n++; }
+      ma /= n; mb /= n; let ab = 0, aa = 0, bb = 0;
+      for (let i = k; i < a.length; i += 4) { const x = a[i] - ma, y = b[i] - mb; ab += x * y; aa += x * x; bb += y * y; }
+      sum += aa && bb ? ab / Math.sqrt(aa * bb) : 0;
+    }
+    return sum / 3;
+  }
+  // Fra le candidate con lo stesso numero vince la figura nettamente più simile; -1 = non si può dire
+  function artPick(scores) {
+    const o = scores.map((s, i) => [s, i]).filter((x) => x[0] !== null).sort((x, y) => y[0] - x[0]);
+    if (!o.length || o[0][0] < 0.6) return -1;
+    const gap = o.length < 2 ? 1 : o[0][0] - o[1][0]; return gap >= 0.15 || (o[0][0] >= 0.85 && gap >= 0.07) ? o[0][1] : -1; // carte vere: la giusta 0,89-0,95, le altre fino a 0,81
+  }
+  function liveStrips(src, ja) {
     if (!src || !(src.w > 0) || !(src.h > 0)) return null;
     const cut = (z) => ({ x: Math.round(src.x + src.w * z.a), y: Math.round(src.y + src.h * z.t), w: Math.max(1, Math.round(src.w * (z.b - z.a))), h: Math.max(1, Math.round(src.h * (z.d - z.t))), width: z.w, psm: z.psm, wl: !!z.wl });
-    return { num: ZONES.map(cut), name: cut(NAME_ZONE), name2: cut(NAME_ZONE2) };
+    return { num: (ja ? ZONES_JA : ZONES).map(cut), name: cut(NAME_ZONE), name2: cut(NAME_ZONE2) };
   }
   // Contrasto locale su scala di grigi: ogni punto rispetto alla media attorno. Il numero è spesso scritto sopra l'illustrazione.
   function localContrast(g, w, h, win = 0.35, k = 2) {
@@ -1149,7 +1093,6 @@
     liveFrame, CARD_RATIO, skewAngle, deskewDeg, scanKey, parseLoose, nameTries, scanVote, scanSure, liveStrips, localContrast, browserName, camHelp,
     scanLogGroups, scanLogRemove, scanUndoEntry,
     PH_MAX, dayNum, dayLabel, pricePoints, pushPricePoint, priceHistory, prunePriceHist,
-    parseList, addListEntry, csvSplit,
     parseEUR, parseAmount, wishTarget, wishAlerts,
     cleanSale, cleanSales, saleGain, takeCopies, giveBack, spendTotals, salesRows, salesCSV,
     skeleton, scanProgress, sheetDrag,
@@ -1158,7 +1101,7 @@
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,
     LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,
-    LOGO_PTCG, LOGO_SCRYDEX, LOGO_EXTRA, logoCandidates, isPlaceholderImg, SCRYDEX_SET, scrydexSet,
+    LOGO_PTCG, LOGO_SCRYDEX, LOGO_EXTRA, logoCandidates, isPlaceholderImg, artScore, artPick, SCRYDEX_SET, scrydexSet,
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.PP = api;
