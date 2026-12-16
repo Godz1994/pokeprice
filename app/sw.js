@@ -1,4 +1,4 @@
-const CACHE = 'pokeprice-v39';
+const CACHE = 'pokeprice-v40';
 const SHELL = ['./', 'index.html', 'style.css', 'lib.js', 'town.js', 'ja-data.js', 'ja.js', 'app.js', 'manifest.webmanifest', 'icon-192.png', 'icon-512.png'];
 
 self.addEventListener('install', (e) => {

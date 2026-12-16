@@ -223,4 +223,26 @@ t('v39: figura e zone giapponesi', () => {
   assert.strictEqual(PP.artPick([0.2, 0.93, null]), 1); assert.strictEqual(PP.artPick([0.95, 0.81]), 0); assert.strictEqual(PP.artPick([0.7, 0.62]), -1); assert.strictEqual(PP.artPick([0.4]), -1); assert.strictEqual(PP.artPick([null, null]), -1);
   const s = { x: 0, y: 0, w: 1000, h: 1000 }; assert.strictEqual(PP.liveStrips(s).num.length, 4); assert.strictEqual(PP.liveStrips(s, true).num[0].x, 200);
 });
-console.log('OK', n, 'test passati (v39)');
+t('v40: prezzi per versione vera', () => {
+  // Charizard del Set Base: esiste solo holo. La serie "-holo" di Cardmarket non riguarda nessuna copia e si ignora
+  const ch = { trend: 177.36, avg: 375.08, low: 85, avg30: 360.62, 'trend-holo': 123.63, 'avg30-holo': 202.71 }, chv = { holo: true, normal: false, reverse: false, firstEdition: true };
+  const p = PP.pickCM(ch, chv); assert.strictEqual(p.label, 'Holo'); assert.strictEqual(p.price, 177.36);
+  assert.deepStrictEqual(PP.cmVariants(ch, chv).map((v) => v.label), ['Holo']);
+  assert.strictEqual(PP.entryValue({ qty: 2, v: { normal: 0, reverse: 0, holo: 2 } }, ch, chv), 177.36 * 2, 'copie holo al prezzo principale');
+  assert.strictEqual(PP.pickCM({ 'trend-holo': 5 }, chv), null, 'solo la seconda serie, che non esiste: nessun prezzo');
+  // Pikachu 151: normale + reverse
+  const pk = { trend: 0.18, avg: 0.2, 'trend-holo': 0.7 }, pkv = { normal: true, reverse: true, holo: false };
+  assert.deepStrictEqual(PP.cmVariants(pk, pkv).map((v) => v.label + v.trend), ['Normale0.18', 'Reverse0.7']);
+  assert.strictEqual(+PP.entryValue({ qty: 3, v: { normal: 1, reverse: 2, holo: 0 } }, pk, pkv).toFixed(2), 1.58);
+  // varianti sconosciute: come prima
+  assert.deepStrictEqual(PP.cmVariants(pk, null).map((v) => v.label), ['Normale', 'Holo / Reverse']);
+  // edizioni: stesso prodotto = una riga; timbri e reverse Cosmos con il loro prezzo; il prodotto principale segnato
+  const cm = (id, t, th) => ({ pricing: { cardmarket: { idProduct: id, trend: t, avg: t, 'trend-holo': th, 'avg-holo': th } } });
+  const vd = [{ type: 'holo', subtype: 'unlimited', ...cm(1, 177, null) }, { type: 'holo', subtype: 'shadowless', stamp: ['1st-edition'], ...cm(2, 3096, 0) }, { type: 'holo', subtype: 'shadowless', ...cm(2, 3096, 0) }, { type: 'holo', subtype: '1999-2000-copyright' }];
+  const rows = PP.editionRows(PP.slimEditions(vd, 1)); assert.deepStrictEqual(rows.map((r) => [r.main, r.label, r.trend]), [[true, 'Holo Unlimited', 177], [false, 'Holo 1ª edizione Shadowless / Holo Shadowless', 3096]]);
+  const vd2 = [{ type: 'normal', ...cm(7, 0.18, 0.7) }, { type: 'reverse', ...cm(7, 0.18, 0.7) }, { type: 'normal', stamp: ['pokemon-together'], ...cm(8, 47.6, 0) }, { type: 'reverse', foil: 'cosmos', ...cm(9, 0, 18.8) }, { type: 'normal', size: 'jumbo', ...cm(10, 13.7, 0) }];
+  assert.deepStrictEqual(PP.editionRows(PP.slimEditions(vd2, 7)).map((r) => r.label + ' ' + r.trend), ['Normale 0.18', 'Reverse 0.7', 'Normale timbro Pokémon Together 47.6', 'Reverse Cosmos 18.8', 'Normale Jumbo 13.7']);
+  assert.strictEqual(PP.slimEditions(vd2.slice(0, 2), 7), null, 'niente oltre al prodotto principale');
+  assert.strictEqual(PP.tpLabel('reverseHolofoil'), 'Reverse'); assert.strictEqual(PP.tpLabel('1stEditionHolofoil'), 'Holo 1ª edizione');
+});
+console.log('OK', n, 'test passati (v40)');

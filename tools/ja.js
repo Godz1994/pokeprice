@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const crypto = require('crypto');
+const BP = require('./ja-bulba.js');
 const ROOT = path.resolve(__dirname, '..');
 const CACHE = path.join(os.tmpdir(), 'pokeprice-ja-cache');
 const PAUSE = 500;
@@ -109,9 +110,23 @@ const OLD = { PMCG1: 'Expansion Pack', PMCG2: 'Pokémon Jungle', PMCG3: 'Mystery
     if (rows.length) { extra[id] = rows; sets[id].n = seen.size; } else if (!jaSets.some((s) => s.id === id)) delete sets[id];
   }
   data.extra = extra; data.en = en2;
-  const out = '// Generato da tools/ja.js: non modificare a mano. Fonti: TCGdex, PokeAPI, Limitless.\nvar PPJA_DATA = ' + JSON.stringify(data) + ';\nif (typeof self !== "undefined") self.PPJA_DATA = PPJA_DATA;\nif (typeof module !== "undefined" && module.exports) module.exports = PPJA_DATA;\n';
+  const bp = await BP.enrich(data, (m) => console.log(m));
+  // Un set Bulbapedia che unisce due set già presenti (es. Scarlet ex/Violet ex) è un doppione: non serve.
+  const norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  const dup = [];
+  for (const id of Object.keys(sets)) {
+    if (!/^BP/.test(id) || !(sets[id].bp || '').includes('/')) continue;
+    const parts = String(sets[id].bp).split('/').map(norm);
+    const others = Object.keys(sets).filter((k) => k !== id);
+    if (parts.every((p) => others.some((k) => norm(sets[k].en || k) === p || norm(sets[k].bp || '') === p))) {
+      delete sets[id]; delete extra[id]; dup.push(id);
+    }
+  }
+  console.log('set BP doppioni tolti', dup.length, dup.join(', ') || '(nessuno)');
+  const out = '// Generato da tools/ja.js: non modificare a mano. Fonti: TCGdex, PokeAPI, Limitless, Bulbapedia.\nvar PPJA_DATA = ' + JSON.stringify(data) + ';\nif (typeof self !== "undefined") self.PPJA_DATA = PPJA_DATA;\nif (typeof module !== "undefined" && module.exports) module.exports = PPJA_DATA;\n';
   fs.writeFileSync(path.join(ROOT, 'app', 'ja-data.js'), out);
   const n = Object.values(extra).reduce((t, r) => t + r.length, 0);
   console.log('ja-data.js', Math.round(out.length / 1024), 'KB; set', Object.keys(sets).length, 'carte', allCards.length + n, 'di cui aggiunte', n);
+  console.log('Bulbapedia: set nuovi', bp.added.length, ', pagine lette', bp.pages.size, ', carte attese', [...bp.pages.values()].reduce((s, p) => s + p.n, 0));
   console.log('senza elenco:', Object.keys(sets).filter((id) => !bySet[id] && !extra[id]).join(', ') || 'nessuno');
 })().catch((e) => { console.error('ERRORE:', e.message); process.exitCode = 1; });

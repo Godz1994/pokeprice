@@ -134,6 +134,10 @@ async function run(browser, base, png, label, opt) {
   assert(!/€/.test(await page.evaluate(() => document.body.innerText)) && await page.locator('.nudge, .num, .top3').count() === 0, 'Home senza importi');
   const fill = await page.evaluate(() => { const r = document.querySelector('#town').getBoundingClientRect(); return innerHeight - r.bottom; }); assert(Math.abs(fill) < 3, 'diorama a tutto schermo ' + fill);
   { const r = await page.locator('.p-sets').boundingBox(); await page.mouse.click(r.x + r.width / 2, r.y - 40); await page.waitForTimeout(150); assert.strictEqual(await page.textContent('#title'), 'Set', 'tocco sull’oggetto'); }
+  // v40: tre strati (isola, luce, movimento); il cartello col fuoco illumina il suo oggetto; fuori dall'isola il tocco non porta da nessuna parte
+  await tab('home'); { const lay = await page.evaluate(() => [...document.querySelectorAll('#town canvas')].map((c) => c.className).join()); assert.strictEqual(lay, 'base,hl,fx', 'strati ' + lay);
+    await page.focus('.p-coll'); assert(await page.evaluate(() => document.querySelector('.p-coll').classList.contains('on') && document.querySelector('#town .hl').getContext('2d').getImageData(0, 0, 4000, 4000).data.some((v, i) => i % 4 === 3 && v > 0)), 'luce sull’album');
+    await page.mouse.click(3, 80); await page.waitForTimeout(150); assert(await page.isVisible('#town'), 'il cielo non è un bottone'); }
   await tab('coll');
   // v25: promemoria backup in Collezione (3 carte, mai fatto un backup); "Più tardi" lo zittisce per 7 giorni
   assert(/Non hai ancora un backup/.test(await page.textContent('.safe')), 'promemoria backup in Collezione');
@@ -143,6 +147,11 @@ async function run(browser, base, png, label, opt) {
 
   await tab('search'); await page.fill('#q', 'pikachu'); await page.press('#q', 'Enter');
   await page.waitForSelector('#res .card'); assert.strictEqual(await page.locator('#res .card').count(), 2, 'ricerca pikachu'); await noHScroll('cerca');
+  // v40: lente nel campo; scheda in sezioni; la carta a tutto schermo (clic o pressione lunga), Esc chiude solo lei
+  assert(await page.isVisible('#sf .sic svg'), 'lente nella ricerca');
+  await page.click('#res .card'); await page.waitForSelector('#cimg'); assert(await page.locator('#pane section.cs h3').count() >= 3, 'scheda in sezioni');
+  { const r = await page.locator('#cimg').boundingBox(); await page.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await page.mouse.down(); await page.waitForTimeout(600); assert(await page.isVisible('#zoom .zcard'), 'pressione lunga: carta da vicino'); await page.mouse.up(); await page.waitForTimeout(100); assert(await page.isVisible('#zoom'), 'resta aperta dopo il rilascio');
+    await page.keyboard.press('Escape'); await page.waitForTimeout(300); assert(!(await page.isVisible('#zoom')) && await page.isVisible('#cimg'), 'Esc chiude la carta e lascia la scheda'); await page.click('#cx'); await page.waitForTimeout(200); }
   // v26 (L4): ordine per prezzo (scarica i prezzi), filtro per set, ricerca con numero/totale e promo
   await page.selectOption('#rsort', 'price-desc'); await page.waitForFunction(() => document.querySelectorAll('#res .card .sp').length === 2);
   assert.deepStrictEqual(await page.$$eval('#res .card', (r) => r.map((x) => x.dataset.id)), ['sv08-238', 'sv08-025'], 'ordine per prezzo');

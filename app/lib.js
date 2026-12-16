@@ -2,15 +2,27 @@
 (function (root) {
   const pos = (v) => typeof v === 'number' && isFinite(v) && v > 0;
 
-  // Sceglie i campi Cardmarket (EUR). Carte solo-holo: usa le chiavi "-holo".
-  function pickCM(cm) {
+  // v40: come si leggono i prezzi Cardmarket di TCGdex. La serie principale (trend, avg…) è il prodotto stesso, nella sua
+  // finitura: Normale se la carta esiste normale, altrimenti Holo (es. Charizard del Set Base: esiste solo holo).
+  // La serie "-holo" è quella delle copie lucide aggiuntive: Reverse se la carta ha il reverse, Holo se ha normale e holo;
+  // se la carta non ha una seconda versione quei numeri non riguardano nessuna copia vera e si ignorano.
+  const known = (v) => !!(v && typeof v === 'object' && (v.normal === true || v.holo === true || v.reverse === true));
+  function finishes(v) {
+    if (!known(v)) return { main: '', second: 'Holo / Reverse' }; // varianti sconosciute: come prima
+    const main = v.normal === true ? 'Normale' : v.holo === true ? 'Holo' : 'Reverse';
+    const second = v.reverse === true && main !== 'Reverse' ? 'Reverse' : v.normal === true && v.holo === true ? 'Holo' : '';
+    return { main, second };
+  }
+  // Sceglie i campi Cardmarket (EUR). Se la serie principale manca usa la seconda, ma solo se la seconda versione esiste.
+  function pickCM(cm, variants) {
     if (!cm || typeof cm !== 'object') return null;
-    const useHolo = !pos(cm.trend) && !pos(cm.avg) && (pos(cm['trend-holo']) || pos(cm['avg-holo']));
+    const f = finishes(variants);
+    const useHolo = !pos(cm.trend) && !pos(cm.avg) && !!f.second && (pos(cm['trend-holo']) || pos(cm['avg-holo']));
     const k = (n) => (useHolo ? cm[n + '-holo'] : cm[n]);
     const o = {
       trend: k('trend'), avg: k('avg'), low: k('low'),
       avg1: k('avg1'), avg7: k('avg7'), avg30: k('avg30'),
-      holo: useHolo, updated: cm.updated || null,
+      holo: useHolo, updated: cm.updated || null, label: useHolo ? (f.second === 'Holo / Reverse' ? 'Holo' : f.second) : f.main,
     };
     const price = [o.trend, o.avg, o.low].find(pos);
     if (price === undefined) return null;
@@ -18,15 +30,50 @@
     return o;
   }
 
-  // Le carte con versione normale e holo/reverse hanno due serie di prezzi
-  function cmVariants(cm) {
+  // Righe di prezzo per versione: una per finitura che esiste davvero. Con variants sconosciute resta il vecchio schema.
+  function cmVariants(cm, variants) {
     if (!cm || typeof cm !== 'object') return [];
-    const mk = (label, s) => {
+    const f = finishes(variants), mk = (label, s) => {
       const o = { label, trend: cm['trend' + s], avg: cm['avg' + s], low: cm['low' + s], avg1: cm['avg1' + s], avg7: cm['avg7' + s], avg30: cm['avg30' + s] };
       return [o.trend, o.avg, o.low].some(pos) ? o : null;
     };
-    return [mk('Normale', ''), mk('Holo / Reverse', '-holo')].filter(Boolean);
+    return [mk(f.main || 'Normale', ''), f.second ? mk(f.second, '-holo') : null].filter(Boolean);
   }
+  // v40: edizioni e varianti speciali (TCGdex variants_detailed): 1ª edizione, Shadowless, timbri, Jumbo, holo Cosmos…
+  // Ognuna rimanda a un prodotto Cardmarket. Nello stesso prodotto la versione normale (o holo) usa la serie principale e il
+  // reverse la serie "-holo". slimEditions(vd, prodotto principale) → [{ l: etichetta, p: prodotto, m: è il prodotto principale, cm }]
+  // (null se non c'è niente oltre al prodotto principale); editionRows le unisce: stesso prodotto e stessa serie = un solo prezzo.
+  const ED_TYPE = { normal: 'Normale', holo: 'Holo', reverse: 'Reverse' };
+  const ED_SUB = { unlimited: 'Unlimited', shadowless: 'Shadowless', 'shadowless-red-cheek': 'Shadowless guance rosse', 'red-cheek': 'guance rosse', '1999-2000-copyright': 'copyright 1999-2000', 'first-edition': '1ª edizione' };
+  const ED_STAMP = { '1st-edition': '1ª edizione', 'pokemon-together': 'timbro Pokémon Together', snowflake: 'timbro fiocco di neve', 'poketour-99': 'timbro Poké Tour 1999', 'pokemon-center': 'timbro Pokémon Center', staff: 'timbro Staff', 'w-promo': 'timbro W', prerelease: 'timbro Prerelease', 'league-promo': 'timbro Lega' };
+  const ED_FOIL = { cosmos: 'Cosmos', cracked: 'Cracked Ice', tinsel: 'Tinsel', galaxy: 'Galaxy', 'mirror': 'Mirror', 'pokeball': 'Poké Ball', 'masterball': 'Master Ball' };
+  const words = (k) => String(k).replace(/[-_]+/g, ' ');
+  function edLabel(d) {
+    const st = Array.isArray(d.stamp) ? d.stamp : [], first = st.includes('1st-edition');
+    const parts = [d.foil ? 'Holo ' + (ED_FOIL[d.foil] || words(d.foil)) : ED_TYPE[d.type] || words(d.type || ''), first ? '1ª edizione' : '', d.subtype ? ED_SUB[d.subtype] || words(d.subtype) : '', d.size && d.size !== 'standard' ? (d.size === 'jumbo' ? 'Jumbo' : words(d.size)) : ''];
+    for (const x of st) if (x !== '1st-edition') parts.push(ED_STAMP[x] || 'timbro ' + words(x));
+    if (d.foil && d.type === 'reverse') parts[0] = 'Reverse ' + (ED_FOIL[d.foil] || words(d.foil));
+    return parts.filter(Boolean).join(' ');
+  }
+  function slimEditions(vd, mainProduct) {
+    if (!Array.isArray(vd)) return null;
+    const list = vd.filter((d) => d && d.pricing && d.pricing.cardmarket), out = [];
+    for (const d of list) { const cm = d.pricing.cardmarket, p = cm.idProduct || (d.thirdParty && d.thirdParty.cardmarket) || edLabel(d);
+      const pair = list.some((x) => x !== d && (x.pricing.cardmarket.idProduct || '') === (cm.idProduct || '') && x.type !== d.type);
+      const main = [cm.trend, cm.avg].some(pos), second = [cm['trend-holo'], cm['avg-holo']].some(pos); // il solo minimo non basta per dire che la serie c'è
+      const s = d.type === 'reverse' && (pair || (!main && second)) ? '-holo' : ''; if (s ? !second : !main) continue;
+      const k = {}; for (const n of ['trend', 'avg', 'low', 'avg7', 'avg30']) if (pos(cm[n + s])) k[n] = cm[n + s];
+      out.push({ l: edLabel(d), p: String(p) + s, m: !!mainProduct && cm.idProduct === mainProduct, cm: k }); }
+    return out.some((o) => !o.m) ? out : null;
+  }
+  function editionRows(ed) {
+    if (!Array.isArray(ed)) return [];
+    const by = new Map(); for (const o of ed) { const r = by.get(o.p); if (r) { if (!r.ls.includes(o.l)) r.ls.push(o.l); } else by.set(o.p, { ls: [o.l], m: o.m, ...o.cm }); }
+    return [...by.values()].map((r) => ({ label: r.ls.join(' / '), main: !!r.m, trend: r.trend, avg: r.avg, low: r.low, avg7: r.avg7, avg30: r.avg30 }));
+  }
+  // Prezzi TCGplayer: nomi delle varianti in italiano
+  const TP_LABEL = { normal: 'Normale', holofoil: 'Holo', reverseHolofoil: 'Reverse', '1stEditionHolofoil': 'Holo 1ª edizione', '1stEditionNormal': 'Normale 1ª edizione', unlimitedHolofoil: 'Holo Unlimited', unlimited: 'Unlimited', '1stEdition': '1ª edizione' };
+  const tpLabel = (k) => { const c = String(k).replace(/-([a-z0-9])/g, (_, x) => x.toUpperCase()).replace(/^1st/, '1st'); return TP_LABEL[k] || TP_LABEL[c] || String(k).replace(/-/g, ' ').replace(/([a-z])([A-Z])/g, '$1 $2'); }; // TCGdex scrive sia reverseHolofoil sia reverse-holofoil
 
   // Prezzi TCGplayer (USD) per variante (normal, holofoil, reverse-holofoil…)
   function pickTCP(tp) {
@@ -50,19 +97,23 @@
 
   // v17: valore di una voce della collezione. Le copie Reverse/Holo usano il prezzo Cardmarket "holo"
   // (stessa serie mostrata come "Holo / Reverse" nella scheda) se c'è; altrimenti il prezzo normale. null = nessun prezzo.
-  function entryValue(e, cmRaw) {
-    const base = pickCM(cmRaw); if (!base || !e) return null;
+  // v40: con le varianti note, la seconda serie vale solo per la seconda versione vera (Reverse, o Holo accanto alla Normale);
+  // le copie Holo di una carta che esiste solo holo valgono il prezzo principale.
+  function entryValue(e, cmRaw, variants) {
+    const base = pickCM(cmRaw, variants); if (!base || !e) return null;
     const q = variantQty(e), qty = q.normal + q.reverse + q.holo;
     if (base.holo) return base.price * qty;
-    const hp = [cmRaw['trend-holo'], cmRaw['avg-holo'], cmRaw['low-holo']].find(pos);
-    return base.price * q.normal + (hp || base.price) * (q.reverse + q.holo);
+    const f = finishes(variants), hp = f.second ? [cmRaw['trend-holo'], cmRaw['avg-holo'], cmRaw['low-holo']].find(pos) : undefined, sp = hp || base.price;
+    if (!known(variants)) return base.price * q.normal + sp * (q.reverse + q.holo);
+    const of = (k) => (k === 'reverse' ? (f.second === 'Reverse' ? sp : base.price) : k === 'holo' ? (f.second === 'Holo' ? sp : base.price) : base.price);
+    return base.price * q.normal + of('reverse') * q.reverse + of('holo') * q.holo;
   }
   function totalValue(coll, cards) {
     let total = 0, priced = 0, missing = 0, copies = 0;
     for (const [id, e] of Object.entries(coll)) {
       copies += e.qty;
       const c = cards[id];
-      const v = c ? entryValue(e, c.cm) : null;
+      const v = c ? entryValue(e, c.cm, c.variants) : null;
       if (v !== null) { total += v; priced += 1; } else missing += 1;
     }
     return { total, priced, missing, copies };
@@ -1097,7 +1148,7 @@
     cleanSale, cleanSales, saleGain, takeCopies, giveBack, spendTotals, salesRows, salesCSV,
     skeleton, scanProgress, sheetDrag,
     VARIANTS, VARIANT_LABEL, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue,
-    pos, pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
+    pos, pickCM, cmVariants, finishes, slimEditions, editionRows, tpLabel, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, parseCollector, numPart, PROMO_SET, dice, nameScore, guessName, missingText, missingCSV, parseQuery, sameNum, toCode, parseBackup, mergeImport,
     CONDITIONS, DEFAULT_COND, condOf, condLabel, COND_FACTOR, condEstimate, cardmarketUrl, imgCandidates,
     LIMITLESS, CC30, PTCG_SET, CEL25CC, EXTRA_CARDS, extraCards, extraCard, printedNum, cmpLocal, mergeSetList, mergeSetCards, withExtraCounts,

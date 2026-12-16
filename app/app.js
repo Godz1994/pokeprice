@@ -1,11 +1,11 @@
 /* PokéPrice v27 – UI. Dati: TCGdex (nessuna chiave). Prezzi: Cardmarket (EUR) e TCGplayer (USD). */
 (function () {
   const P = PP;
-  const { pickCM, cmVariants, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
+  const { pickCM, cmVariants, editionRows, slimEditions, tpLabel, pickTCP, pct, sparkPoints, totalValue, completion, setStats, ownedBySet, movers,
     fmtEUR, fmtUSD, fmtPct, missingText, missingCSV, parseQuery, fold, sameNum, toCode, parseBackup, mergeImport,
     parseCollector, numPart, PROMO_SET, nameScore, guessName, CONDITIONS, condOf, condLabel, condEstimate, cardmarketUrl, imgCandidates, extraCard, printedNum, mergeSetList, mergeSetCards, logoCandidates, isPlaceholderImg, skeleton, scanProgress, sheetDrag, variantQty, setVariantQty, variantList, variantLabel, variantText, entryValue, parseEUR, wishTarget, wishAlerts, dayNum, dayLabel, pushPricePoint, priceHistory, prunePriceHist, scanLogGroups, scanLogRemove, scanUndoEntry, liveFrame, skewAngle, deskewDeg, scanKey, scanVote, scanSure, liveStrips, localContrast, artScore, artPick, parseLoose, nameTries, browserName, camHelp, daysSince, backupAgo, isIOS, safetyNudge, pricesAge, shortDay, NUDGE_SNOOZE_DAYS, searchPlan, setIdOf, matchCardNum, rankCandidates, SEARCH_SORTS, searchRows, collStats, buyOf, entryGain, collGain, COLL_SORTS, collRows, collSets, fitText, parseAmount, cleanSale, cleanSales, saleGain, takeCopies, giveBack, spendTotals, salesRows, salesCSV } = P;
   const API = 'https://api.tcgdex.net/v2';
-  const APP_V = 'v39'; // uguale a CACHE in sw.js (controllato dai test)
+  const APP_V = 'v40'; // uguale a CACHE in sw.js (controllato dai test)
   const TTL = 6 * 3600 * 1000; // i prezzi Cardmarket cambiano ~1 volta al giorno
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -108,8 +108,8 @@
     el.innerHTML = saveBroken ? `<b>Non riesco a salvare sul dispositivo.</b> <span>Memoria piena o navigazione privata: le ultime modifiche potrebbero sparire chiudendo l’app.</span> <button class="btn small" id="sbk">Salva un backup ora</button>` : '';
     if (saveBroken) $('#sbk').onclick = saveBackupFile;
   }
-  const valOf = (id) => { const c = cards[id]; return c && coll[id] ? entryValue(coll[id], c.cm) : null; }; // v17: valore della voce con le varianti
-  const priceOf = (id) => { const c = cards[id]; const cm = c && pickCM(c.cm); return cm ? cm.price : null; };
+  const valOf = (id) => { const c = cards[id]; return c && coll[id] ? entryValue(coll[id], c.cm, c.variants) : null; }; // v17: valore della voce con le varianti
+  const priceOf = (id) => { const c = cards[id]; const cm = c && pickCM(c.cm, c.variants); return cm ? cm.price : null; };
 
   /* ---------- rete ---------- */
   // v39: carte giapponesi. Id con prefisso "ja:" (TCGdex usa gli stessi codici per certi set inglesi, es. neo1).
@@ -186,11 +186,12 @@
   }
   function slim(c) {
     const cm = c.pricing && c.pricing.cardmarket;
+    const mp = cm && cm.idProduct, ed = slimEditions(c.variants_detailed, mp);
     if (cm) delete cm.idProduct;
     return {
       id: c.id, name: c.name, ...(c.nameJa ? { nameJa: c.nameJa } : {}), image: c.image || null, localId: c.localId, extra: !!c.extra,
       setId: c.set && c.set.id, setName: c.set && c.set.name, setTotal: c.set && c.set.cardCount && c.set.cardCount.official,
-      rarity: c.rarity || null, variants: c.variants || null,
+      rarity: c.rarity || null, variants: c.variants || null, ...(ed ? { ed } : {}),
       cm: cm || null, tp: (c.pricing && c.pricing.tcgplayer) || null, t: Date.now(),
     };
   }
@@ -216,7 +217,7 @@
   function notePrice(id) {
     const c = cards[id];
     if (!c || !(coll[id] || wish[id])) return;
-    const cm = pickCM(c.cm);
+    const cm = pickCM(c.cm, c.variants);
     if (!cm) return;
     const next = pushPricePoint(phist, id, cm.price, dayNum(c.t));
     if (next === phist) return;
@@ -411,22 +412,50 @@
   const ico = (k, cls = 'ico') => `<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${IC[k]}</svg>`;
   const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
   // v39: la Home è solo il diorama, alto quanto lo schermo: ogni oggetto è una sezione (town.js). Niente importi qui.
-  const PLACES = [['search', 'Cerca', 'search'], ['sets', 'Set', 'sets'], ['coll', 'Collezione', 'coll'], ['spese', 'Spese', 'euro'], ['scan', 'Scanner', 'scan']];
-  let townCv = null, townKey = '';
+  // v40: ogni posto ha un nome e una riga che dice a cosa serve (la riga si vede dove c'è spazio)
+  const PLACES = [['search', 'Cerca', 'search', 'Prezzo e andamento'], ['sets', 'Set', 'sets', 'Tutte le espansioni'], ['coll', 'Collezione', 'coll', 'Le tue carte'], ['spese', 'Spese', 'euro', 'Acquisti e vendite'], ['scan', 'Scanner', 'scan', 'Inquadra una carta']];
+  let townCv = null, townKey = '', townSc = null, fxCv = null, hlCv = null, townRaf = 0, hot = '';
+  const layer = (cls) => { const c = document.createElement('canvas'); c.className = cls; c.setAttribute('aria-hidden', 'true'); return c; };
   function drawTown() {
     const box = $('#town'); if (!box) return;
-    const w = box.clientWidth, h = box.clientHeight, mode = PPTown.modeAt(new Date().getHours()), over = $('.over').offsetHeight, m = PPTown.fit(w, h, { sky: over > 4 ? over + 16 : 10 }), key = [w, h, over, mode].join(); // sotto gli avvisi, se ce ne sono
+    const w = box.clientWidth, h = box.clientHeight, mode = PPTown.modeAt(new Date().getHours()), over = $('.over').offsetHeight, m = PPTown.fit(w, h, { sky: over > 4 ? over + 16 : 10 }), key = [w, h, over, mode, new Date().getMonth()].join(); // sotto gli avvisi, se ce ne sono
     if (key === townKey && box.contains(townCv)) return;
-    if (key !== townKey) { townCv = document.createElement('canvas'); townCv.setAttribute('aria-hidden', 'true'); PPTown.draw(townCv, m, mode); townKey = key; } // si ridisegna solo se cambiano misure o luce
-    box.className = 'town ' + mode;
-    box.innerHTML = PLACES.map(([go, t, i]) => { const p = PPTown.at(go, m); return `<button class="place p-${go}" data-go="${go}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;--tw:${p.w.toFixed()}px;--th:${p.h.toFixed()}px">${ico(i)}${t}</button>`; }).join('');
-    box.prepend(townCv);
+    if (key !== townKey) { townCv = layer('base'); townSc = PPTown.draw(townCv, m, mode); townKey = key; hlCv = layer('hl'); fxCv = layer('fx'); hot = ''; } // si ridisegna solo se cambiano misure, luce o stagione
+    box.className = 'town ' + mode + ' ' + townSc.season;
+    box.innerHTML = PLACES.map(([go, t, i, sub]) => { const p = PPTown.at(go, m); return `<button class="place p-${go}" data-go="${go}" style="left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px">${ico(i)}<span class="pt"><b>${t}</b><small>${sub}</small></span></button>`; }).join('');
+    box.prepend(townCv, hlCv, fxCv); lightTown(hot); townFx();
+  }
+  // Illumina la sagoma di un oggetto (al passaggio del mouse, al tocco, con il tasto Tab sul suo cartello)
+  function lightTown(name) {
+    hot = name; if (!hlCv || !townSc) return; const m = townSc.m, dpr = Math.min(2, devicePixelRatio || 1);
+    if (hlCv.width !== Math.round(m.w * dpr)) { hlCv.width = Math.round(m.w * dpr); hlCv.height = Math.round(m.h * dpr); }
+    const c = hlCv.getContext('2d'); c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, hlCv.width, hlCv.height);
+    document.querySelectorAll('#town .place').forEach((b) => b.classList.toggle('on', b.dataset.go === name)); $('#town')?.classList.toggle('pick', !!name);
+    if (!name) return; const k = townSc.tint || (townSc.tint = {});
+    const t = k[name] || (k[name] = (() => { const mk = PPTown.mask(townSc, name), q = document.createElement('canvas'); q.width = mk.width; q.height = mk.height; const x = q.getContext('2d'); x.drawImage(mk, 0, 0); x.globalCompositeOperation = 'source-in'; x.fillStyle = '#fff3c2'; x.fillRect(0, 0, q.width, q.height); return q; })());
+    c.save(); c.shadowColor = 'rgba(255,214,102,.95)'; c.shadowBlur = 14 * dpr; c.drawImage(t, 0, 0, hlCv.width, hlCv.height); c.restore(); c.drawImage(t, 0, 0, hlCv.width, hlCv.height);
+  }
+  // Movimento leggero (nuvole, neve, riflessi, linea dello scanner) a 30 fotogrammi al secondo, solo con la Home in vista;
+  // con "riduci movimento" un fotogramma fermo
+  function townFx() {
+    cancelAnimationFrame(townRaf); if (!fxCv || !townSc) return;
+    if (calm()) { PPTown.anim(fxCv, townSc, 0, true); return; }
+    const t0 = performance.now(); let last = -1e9;
+    const step = (now) => { if (tab !== 'home' || !fxCv.isConnected) return; townRaf = requestAnimationFrame(step); if (document.hidden || now - last < 33) return; last = now; PPTown.anim(fxCv, townSc, (now - t0) / 1000, false); };
+    townRaf = requestAnimationFrame(step);
   }
   addEventListener('resize', () => { if (tab === 'home') drawTown(); });
   function viewHome() {
     view.innerHTML = `<section class="hx" id="hx"><div class="town" id="town"></div><div class="over"><div id="walert"></div>${Object.keys(coll).length ? '' : '<p class="hello">Tocca un oggetto per iniziare</p>'}</div></section>
       <p class="foot">App non ufficiale. Illustrazioni © dei rispettivi autori.</p>`;
-    drawWishAlert(); $('#town').onclick = (e) => { const b = e.target.closest('[data-go]'); if (b) go(b.dataset.go); };
+    const box = $('#town'), pt = (e) => { const r = box.getBoundingClientRect(); return PPTown.objAt(townSc, e.clientX - r.left, e.clientY - r.top); };
+    box.onclick = (e) => { const b = e.target.closest('[data-go]'), n = b ? b.dataset.go : pt(e); if (n) go(n); };
+    box.onpointermove = (e) => { if (e.pointerType !== 'mouse') return; const b = e.target.closest('[data-go]'), n = b ? b.dataset.go : pt(e); if (n !== hot) lightTown(n); };
+    box.onpointerleave = () => { if (hot) lightTown(''); };
+    box.onpointerdown = (e) => { if (e.pointerType === 'mouse') return; const b = e.target.closest('[data-go]'); lightTown(b ? b.dataset.go : pt(e)); };
+    box.onpointercancel = () => lightTown('');
+    box.addEventListener('focusin', (e) => { const b = e.target.closest('[data-go]'); if (b) lightTown(b.dataset.go); }); box.addEventListener('focusout', () => lightTown(''));
+    drawWishAlert();
   }
   // Vai a una sezione; 'spese' è una voce della Collezione
   function go(t) {
@@ -438,7 +467,7 @@
   /* ---------- Cerca ---------- */
   let lastQ = store.get('pp_q', '');
   function viewSearch() {
-    view.innerHTML = `<form class="search" id="sf"><input id="q" type="search" placeholder="Nome o numero, es. Pikachu o 025/165" aria-label="Cerca una carta" value="${esc(lastQ)}" autocomplete="off"><button class="btn">Cerca</button></form><div id="res"></div>`;
+    view.innerHTML = `<form class="search" id="sf" role="search"><span class="sic" aria-hidden="true">${ico('search')}</span><input id="q" type="search" placeholder="Nome o numero, es. Pikachu o 025/165" aria-label="Cerca una carta" value="${esc(lastQ)}" autocomplete="off"><button class="btn">Cerca</button></form><div id="res"></div>`;
     $('#sf').onsubmit = (e) => { e.preventDefault(); doSearch($('#q').value); };
     if (lastQ) doSearch(lastQ);
     else $('#res').innerHTML = `<div class="empty">Cerca una carta per vedere prezzo e andamento.<br>Per nome (<i>Charizard</i>), con il numero (<i>Pikachu 025</i>)<br>o con numero e totale come stampati sulla carta (<i>025/165</i>, <i>SVP 050</i>).<br><br>Per spuntare le carte che hai, vai in <b>Set</b>.</div>`;
@@ -1110,6 +1139,33 @@
 
   // v30 (L5): la scheda è un dialogo: prende il fuoco quando si apre, Esc la chiude, il fuoco torna dov'era.
   let sheetBack = null;
+  // v40: "dentro la carta". Tenendo premuta l'immagine (o con un clic/Invio) la carta si apre a tutto schermo, grande e nitida;
+  // si inclina seguendo il dito o il mouse con un riflesso di luce, come in mano. Si chiude toccando fuori, con ✕ o con Esc.
+  function bindZoom(el, c) {
+    if (!el) return; let t = 0, sx = 0, sy = 0, long = false;
+    const stop = () => { clearTimeout(t); t = 0; };
+    el.addEventListener('pointerdown', (e) => { long = false; sx = e.clientX; sy = e.clientY; stop(); t = setTimeout(() => { long = true; t = 0; try { navigator.vibrate && navigator.vibrate(12); } catch {} openZoom(c, el); }, 380); });
+    el.addEventListener('pointermove', (e) => { if (t && Math.hypot(e.clientX - sx, e.clientY - sy) > 10) stop(); }); // si sta scorrendo la scheda
+    ['pointerup', 'pointercancel', 'pointerleave'].forEach((n) => el.addEventListener(n, stop));
+    el.addEventListener('contextmenu', (e) => e.preventDefault()); // niente menu "salva immagine" alla pressione lunga
+    el.onclick = (e) => { if (long) { e.preventDefault(); long = false; return; } openZoom(c, el); };
+  }
+  function openZoom(c, from) {
+    if ($('#zoom')) return;
+    const src = from && from.querySelector('img'), z = document.createElement('div'); z.id = 'zoom'; z.className = 'zoom'; z.setAttribute('role', 'dialog'); z.setAttribute('aria-label', 'Carta da vicino: ' + (c.name || ''));
+    z.innerHTML = `<button class="x" id="zx" aria-label="Chiudi">✕</button><div class="zst"><div class="zcard">${src ? `<img src="${esc(src.currentSrc || src.src)}" alt="${esc(c.name || '')}">` : img(c, 'high')}<i class="zglare"></i></div></div>
+      <div class="zcap"><b>${esc(c.name || '')}</b><span>${esc(c.setName || '')}${c.localId ? ' · ' + esc(printedNum(c)) + (c.setTotal ? '/' + esc(c.setTotal) : '') : ''}</span><span class="muted">${calm() ? 'Tocca fuori per chiudere' : 'Muovi il dito sulla carta per inclinarla · tocca fuori per chiudere'}</span></div>`;
+    document.body.appendChild(z); const card = z.querySelector('.zcard'), back = document.activeElement;
+    requestAnimationFrame(() => z.classList.add('in'));
+    const tilt = (e) => { if (calm()) return; const r = card.getBoundingClientRect(), x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)), y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height));
+      card.style.setProperty('--rx', ((0.5 - y) * 22).toFixed(2) + 'deg'); card.style.setProperty('--ry', ((x - 0.5) * 26).toFixed(2) + 'deg'); card.style.setProperty('--gx', (x * 100).toFixed(1) + '%'); card.style.setProperty('--gy', (y * 100).toFixed(1) + '%'); card.classList.add('lit'); };
+    const rest = () => { card.style.removeProperty('--rx'); card.style.removeProperty('--ry'); card.classList.remove('lit'); };
+    z.addEventListener('pointermove', tilt); z.addEventListener('pointerdown', tilt); z.addEventListener('pointerup', (e) => { if (e.pointerType !== 'mouse') rest(); }); z.addEventListener('pointerleave', rest);
+    const close = () => { removeEventListener('keydown', key, true); z.classList.remove('in'); setTimeout(() => z.remove(), calm() ? 0 : 180); try { back && back.focus({ preventScroll: true }); } catch {} };
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); close(); } };
+    addEventListener('keydown', key, true); z.onclick = (e) => { if (!e.target.closest('.zcard')) close(); }; $('#zx').onclick = close;
+    try { $('#zx').focus({ preventScroll: true }); } catch {}
+  }
   function openSheet(html) {
     resetDrag();
     const was = $('#sheet').classList.contains('open');
@@ -1234,39 +1290,48 @@
     try {
       const c = await getCard(id, force);
       if (cardGone(my)) return;
-      const cm = pickCM(c.cm), tp = pickTCP(c.tp), vars = cmVariants(c.cm);
+      const cm = pickCM(c.cm, c.variants), tp = pickTCP(c.tp), vars = cmVariants(c.cm, c.variants), eds = editionRows(c.ed);
+      const mainEd = cm && !cm.holo && eds.find((e) => e.main && e.trend === cm.trend); if (mainEd && /Unlimited|edizione|Shadowless/.test(mainEd.label)) cm.label = mainEd.label; const xeds = eds.filter((e) => !e.main); // con le edizioni, il prezzo principale è quello di una di loro (es. Holo Unlimited)
       const q = coll[id] ? coll[id].qty : 0;
       const d7 = cm ? pct(cm.avg1 || cm.price, cm.avg7) : null;
       const d30 = cm ? pct(cm.price, cm.avg30) : null;
       const sp = cm ? sparkPoints(cm) : [];
       const vl = variantList(c.variants, coll[id]), vq = variantQty(coll[id]);
       const have = c.variants ? Object.entries(c.variants).filter(([, v]) => v === true).map(([k]) => VAR_LABEL[k] || k) : [];
+      const prow = (v) => `<tr><td>${esc(v.label)}</td><td><b>${fmtEUR(v.trend ?? v.avg)}</b></td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg30)}</td></tr>`;
+      const sec = (t, body, cls = '', more = '') => `<section class="cs ${cls}"${more}><h3>${t}</h3>${body}</section>`;
+      // v40: la scheda in sezioni (carta, prezzo, prezzi per versione, la tua copia, desideri); tenendo premuta la carta la si guarda da vicino
       openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>
-        <div class="top">${img(c, 'high')}<div style="flex:1;min-width:0"><b style="font-size:18px">${esc(c.name)}</b>
-          ${c.nameJa && c.nameJa !== c.name ? `<div class="small" lang="ja">${esc(c.nameJa)}</div>` : ''}<div class="muted small">${esc(c.setName || '')} · #${esc(printedNum(c))}${c.setTotal ? '/' + esc(c.setTotal) : ''}${c.rarity ? ' · ' + esc(c.rarity) : ''}</div>
-          ${have.length ? `<div class="chips">${have.map((v) => `<span class="chip">${esc(v)}</span>`).join('')}</div>` : ''}
-          ${cm ? `<div class="muted small">Prezzo Cardmarket</div><div class="price">${fmtEUR(cm.price)} <span id="ptag">${q ? condTag(coll[id]) : ''}</span></div><div class="muted small">Tendenza${cm.holo ? ' (holo)' : ''} · tutte le condizioni</div>
-            <div class="est" id="est" hidden></div>
-            <div class="chips"><span class="chip">vs 7g ${chg(d7)}</span><span class="chip">vs 30g ${chg(d30)}</span></div>${spark(sp, 200, 50)}<div class="muted small">30g → 7g → 1g → oggi</div>`
-            : `<div class="muted" style="margin-top:10px">${isJa(c.id) ? 'Nessun prezzo per questa carta giapponese: controllalo su Cardmarket.' : c.extra ? 'Promo non ancora presente nella fonte dei prezzi (TCGdex): controlla il prezzo su Cardmarket.' : 'Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).'}</div>`}</div></div>
-        ${vars.length ? `<table class="tbl"><tr><th></th><th>Trend</th><th>Min</th><th>7g</th><th>30g</th></tr>${vars.map((v) => `<tr><td>${esc(v.label)}</td><td>${fmtEUR(v.trend)}</td><td>${fmtEUR(v.low)}</td><td>${fmtEUR(v.avg7)}</td><td>${fmtEUR(v.avg30)}</td></tr>`).join('')}</table><div class="muted small">Aggiornato: ${esc(String(cm && cm.updated || '—').slice(0, 10))}</div>` : ''}
-        ${tp ? `<div class="muted small" style="margin-top:8px">TCGplayer (USD, ${esc(String(tp.updated || '').slice(0, 10))})</div><div class="chips">${tp.items.map((i) => `<span class="chip">${esc(i.variant)}: ${fmtUSD(i.market)}</span>`).join('')}</div>` : ''}
-        <div class="phx" id="phbox" ${coll[id] || wish[id] ? '' : 'hidden'}>${phBox(id)}</div>
-        ${vl.length ? `<div class="vars" id="vars"><div class="muted small">Le tue copie per variante</div><div class="vgrid" style="--n:${vl.length}">${vl.map((k) => `<div class="vbox v-${k}" data-v="${k}"><span class="vl">${esc(variantLabel(k, c.variants))}</span><div class="vq"><button data-d="-1" aria-label="Togli ${esc(variantLabel(k, c.variants))}">−</button><b>${vq[k]}</b><button data-d="1" aria-label="Aggiungi ${esc(variantLabel(k, c.variants))}">+</button></div></div>`).join('')}</div></div>` : ''}
-        <div class="qty${vl.length ? ' tot' : ''}">${vl.length ? `<b id="qv">${q}</b><span class="muted small">in collezione in totale</span>` : `<button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">in collezione</span>`}
-          <button class="btn sec small wish ${wish[id] ? 'on' : ''}" id="wb" style="margin-left:auto">${wish[id] ? '★ Nei desideri' : '☆ Desideri'}</button></div>
-        <div class="wt" id="wtrow" ${wish[id] ? '' : 'hidden'}><label class="muted small" for="wti">${ico('bell')}Avvisami quando scende sotto</label>
-          <div class="wtin"><span class="eur">€</span><input id="wti" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 10,00" maxlength="10" value="${wishTarget(wish[id]) !== null ? esc(String(wishTarget(wish[id]).toFixed(2)).replace('.', ',')) : ''}"><button class="btn sec small" id="wts">Salva</button></div>
-          <div class="small" id="wtmsg"></div></div>
-        <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione della tua copia</span>
-          <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
-          <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
-        <div class="wt buyrow" id="buyrow" ${q ? '' : 'hidden'}><label class="muted small" for="bui">${ico('coll')}Quanto l’hai pagata (€ a copia)</label>
-          <div class="wtin"><span class="eur">€</span><input id="bui" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 4,50" maxlength="10" value="${buyOf(coll[id]) !== null ? esc(buyOf(coll[id]).toFixed(2).replace('.', ',')) : ''}"><button class="btn sec small" id="bus">Salva</button></div>
-          <div class="small bumsg" id="bumsg"></div><button class="btn sec small" id="sellb">L’ho venduta</button></div>
+        <div class="ch"><button class="cimg" id="cimg" aria-label="Guarda la carta da vicino">${img(c, 'high')}<span class="cz">${ico('search')}Tieni premuto</span></button>
+          <div class="cinfo"><h2>${esc(c.name)}</h2>${c.nameJa && c.nameJa !== c.name ? `<div class="small" lang="ja">${esc(c.nameJa)}</div>` : ''}
+            <dl class="cmeta"><div><dt>Set</dt><dd>${esc(c.setName || '—')}</dd></div><div><dt>Numero</dt><dd>${esc(printedNum(c))}${c.setTotal ? '/' + esc(c.setTotal) : ''}</dd></div>${c.rarity ? `<div><dt>Rarità</dt><dd>${esc(c.rarity)}</dd></div>` : ''}${have.length ? `<div><dt>Esiste in</dt><dd>${have.map((v) => `<span class="chip">${esc(v)}</span>`).join(' ')}</dd></div>` : ''}</dl></div></div>
+        ${sec('Prezzo', cm ? `<div class="pbig"><div><div class="price">${fmtEUR(cm.price)} <span id="ptag">${q ? condTag(coll[id]) : ''}</span></div>
+            <div class="muted small">Cardmarket${cm.label ? ' · ' + esc(cm.label) : ''} · tendenza, tutte le condizioni</div></div>
+            <div class="pchg"><span>7 giorni ${chg(d7)}</span><span>30 giorni ${chg(d30)}</span></div></div>
+            <div class="est" id="est" hidden></div>${sp.length > 1 ? `${spark(sp, 300, 46)}<div class="muted small">Media a 30 giorni → 7 giorni → ieri → oggi</div>` : ''}`
+          : `<div class="muted">${isJa(c.id) ? 'Nessun prezzo per questa carta giapponese: controllalo su Cardmarket.' : c.extra ? 'Promo non ancora presente nella fonte dei prezzi (TCGdex): controlla il prezzo su Cardmarket.' : 'Nessun prezzo Cardmarket per questa carta (può essere troppo recente o non listata).'}</div>`, 'cprice')}
+        ${vars.length > 1 || xeds.length || tp ? sec('Prezzi per versione', `${vars.length > 1 || xeds.length ? `<table class="tbl ptbl"><tr><th>Versione</th><th>Tendenza</th><th>Minimo</th><th>Media 30g</th></tr>${vars.map((v, i) => prow(i === 0 && cm && !cm.holo && cm.label ? { ...v, label: cm.label } : v)).join('')}${xeds.length ? `<tr class="tsub"><td colspan="4">Altre edizioni e varianti</td></tr>${xeds.map(prow).join('')}` : ''}</table>
+            <div class="muted small">Cardmarket, euro. Aggiornato il ${esc(String((cm && cm.updated) || '—').slice(0, 10))}.${xeds.some((e) => e.label.includes(' / ')) ? ' Le edizioni nella stessa riga hanno un solo prezzo su Cardmarket.' : ''}</div>` : ''}
+          ${tp ? `<div class="tpr"><span class="muted small">TCGplayer (dollari)</span>${tp.items.map((i) => `<span class="chip">${esc(tpLabel(i.variant))} <b>${fmtUSD(i.market)}</b></span>`).join('')}</div>` : ''}`) : ''}
+        <section class="cs"><h3>La tua collezione</h3>
+          ${vl.length ? `<div class="vars" id="vars"><div class="muted small">Copie per versione</div><div class="vgrid" style="--n:${vl.length}">${vl.map((k) => `<div class="vbox v-${k}" data-v="${k}"><span class="vl">${esc(variantLabel(k, c.variants))}</span><div class="vq"><button data-d="-1" aria-label="Togli ${esc(variantLabel(k, c.variants))}">−</button><b>${vq[k]}</b><button data-d="1" aria-label="Aggiungi ${esc(variantLabel(k, c.variants))}">+</button></div></div>`).join('')}</div></div>` : ''}
+          <div class="qty${vl.length ? ' tot' : ''}">${vl.length ? `<b id="qv">${q}</b><span class="muted small">copie in totale</span>` : `<button id="m" aria-label="Meno">−</button><b id="qv">${q}</b><button id="p" aria-label="Più">+</button><span class="muted small">copie</span>`}</div>
+          <div class="condrow" id="condrow" ${q ? '' : 'hidden'}><span class="muted small">Condizione</span>
+            <div class="conds">${CONDITIONS.map((k) => `<button data-cond="${k.id}" class="cond c-${k.id} ${condOf(coll[id]) === k.id ? 'on' : ''}" title="${esc(k.label)}">${k.id}</button>`).join('')}</div>
+            <div class="muted small" id="condname">${esc(condLabel(condOf(coll[id])))}</div></div>
+          <div class="wt buyrow" id="buyrow" ${q ? '' : 'hidden'}><label class="muted small" for="bui">${ico('coll')}Quanto l’hai pagata (€ a copia)</label>
+            <div class="wtin"><span class="eur">€</span><input id="bui" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 4,50" maxlength="10" value="${buyOf(coll[id]) !== null ? esc(buyOf(coll[id]).toFixed(2).replace('.', ',')) : ''}"><button class="btn sec small" id="bus">Salva</button></div>
+            <div class="small bumsg" id="bumsg"></div><button class="btn sec small" id="sellb">L’ho venduta</button></div>
+          <div class="phx" id="phbox" ${coll[id] || wish[id] ? '' : 'hidden'}>${phBox(id)}</div></section>
+        <section class="cs"><h3>Desideri</h3>
+          <button class="btn sec small wish ${wish[id] ? 'on' : ''}" id="wb">${wish[id] ? '★ Nei desideri' : '☆ Aggiungi ai desideri'}</button>
+          <div class="wt" id="wtrow" ${wish[id] ? '' : 'hidden'}><label class="muted small" for="wti">${ico('bell')}Avvisami quando scende sotto</label>
+            <div class="wtin"><span class="eur">€</span><input id="wti" type="text" inputmode="decimal" autocomplete="off" placeholder="es. 10,00" maxlength="10" value="${wishTarget(wish[id]) !== null ? esc(String(wishTarget(wish[id]).toFixed(2)).replace('.', ',')) : ''}"><button class="btn sec small" id="wts">Salva</button></div>
+            <div class="small" id="wtmsg"></div></div></section>
         <div class="cmrow"><a class="small cmlink" id="cml" target="_blank" rel="noopener" href="${esc(cardmarketUrl(c.name, cmNum(c)))}">Apri su Cardmarket ↗</a>
           <button class="btn sec small shr" id="shr" aria-label="Condividi la carta come immagine">${ico('share')}Condividi</button></div>
-        <div class="foot">Il prezzo è la media di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. La "stima" per condizione usa coefficienti fissi indicativi scelti da PokéPrice (es. EX ×0,85, LP ×0,60), non prezzi Cardmarket. Nel valore della collezione le copie Reverse e Holo usano il prezzo Cardmarket "Holo / Reverse" quando c'è. Non sono offerte in tempo reale.</div>`);
+        <div class="foot">Il prezzo è la tendenza di mercato Cardmarket per tutte le condizioni (fonte TCGdex, aggiornata circa una volta al giorno): una copia giocata di solito vale meno. Ogni versione ha il suo prezzo: la versione principale è quella con cui la carta è stampata (es. Holo se esiste solo holo); Reverse e le edizioni hanno righe proprie. La "stima" per condizione usa coefficienti fissi indicativi scelti da PokéPrice (es. EX ×0,85, LP ×0,60), non prezzi Cardmarket. Non sono offerte in tempo reale.</div>`);
+      bindZoom($('#cimg'), c);
       // Stima per condizione + link Cardmarket filtrato per la condizione della copia
       const syncCond = () => {
         const e = coll[id], cd = e ? condOf(e) : null, est = $('#est'), a = $('#cml');
@@ -1330,7 +1395,7 @@
       // v24: prezzo di acquisto per copia e guadagno/perdita sul valore Cardmarket della voce
       function syncBuy() {
         const m = $('#bumsg'), e = coll[id]; if (!m || !e) return;
-        const g = entryGain(e, entryValue(e, c.cm));
+        const g = entryGain(e, entryValue(e, c.cm, c.variants));
         if (buyOf(e) === null) { m.className = 'small muted bumsg'; m.textContent = 'Facoltativo: serve per vedere quanto guadagni o perdi rispetto al prezzo Cardmarket.'; return; }
         if (!g) { m.className = 'small muted bumsg'; m.innerHTML = `Speso <b>${fmtEUR(buyOf(e) * e.qty)}</b> · prezzo Cardmarket non disponibile`; return; }
         m.className = 'small bumsg';
@@ -1362,7 +1427,7 @@
       $('#wti').onchange = saveWT;
       $('#wb').onclick = (e) => {
         if (wish[id]) delete wish[id]; else wish[id] = { name: c.name, image: c.image, setName: c.setName };
-        saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Desideri';
+        saveWish(); e.target.classList.toggle('on', !!wish[id]); e.target.textContent = wish[id] ? '★ Nei desideri' : '☆ Aggiungi ai desideri';
         $('#wtrow').hidden = !wish[id]; $('#wti').value = ''; syncWT(); drawWishAlert(); syncPH();
       };
     } catch (e) { if (cardGone(my)) return; openSheet(`<button class="x" id="cx" aria-label="Chiudi">✕</button>${errBox(e)}`); $('#cx').onclick = closeSheet; }
@@ -1550,7 +1615,7 @@
       finally { busy = false; }
     }
     function show(L) {
-      cands = L; const b = L[0], bc = cards[b.id], cm = bc && pickCM(bc.cm), own = coll[b.id] ? coll[b.id].qty : 0;
+      cands = L; const b = L[0], bc = cards[b.id], cm = bc && pickCM(bc.cm, bc.variants), own = coll[b.id] ? coll[b.id].qty : 0;
       res.innerHTML = `${img(b, 'low')}<div class="lt"><b>${esc(b.name)}</b><span>${esc(b.setName || (bc && bc.setName) || '')} · #${esc(b.localId)}</span><span class="lp">${cm ? fmtEUR(cm.price) : 'Prezzo non disponibile'}${own ? ` · ne hai ${own}` : ''}</span></div>
         ${L.length > 1 ? `<button class="btn sec small lalt" aria-label="Altre ${L.length - 1} carte possibili">Altre ${L.length - 1}</button>` : ''}<button class="btn small ladd" aria-label="Aggiungi ${esc(b.name)}">＋</button>`;
       res.hidden = false; place();
@@ -1836,7 +1901,7 @@
     const box = $('#scanRes'); if (!box) return;
     if (!cands.length) { box.innerHTML = '<div class="empty">Nessuna carta trovata con questi dati.<br>Controlla numero e totale, o prova con il nome.</div>'; return; }
     await Promise.all(cands.slice(0, 3).map((c) => getCard(c.id).catch(() => null))); flushCards();
-    const best = cands[0], bc = cards[best.id], cm = bc && pickCM(bc.cm);
+    const best = cands[0], bc = cards[best.id], cm = bc && pickCM(bc.cm, bc.variants);
     box.innerHTML = `<div class="summary"><div class="muted small">Risultato migliore</div><div class="top" style="margin-top:8px">${img(best, 'high')}<div style="flex:1;min-width:0">
       <b style="font-size:18px">${esc(best.name)}</b><div class="muted small">${esc(best.setName || (bc && bc.setName) || '')} · #${esc(best.localId)}</div>
       ${cm ? `<div class="price">${fmtEUR(cm.price)}</div><div class="muted small">Trend Cardmarket${cm.holo ? ' (holo)' : ''}</div>` : '<div class="muted small" style="margin-top:8px">Prezzo non disponibile</div>'}
@@ -1867,9 +1932,9 @@
     if (!scanLog.length) { el.innerHTML = ''; return; }
     const groups = scanLogGroups(scanLog);
     let val = 0, priced = 0;
-    for (const g of groups) { const cm = cards[g.id] && pickCM(cards[g.id].cm); if (cm) { val += cm.price * g.n; priced++; } }
+    for (const g of groups) { const cm = cards[g.id] && pickCM(cards[g.id].cm, cards[g.id].variants); if (cm) { val += cm.price * g.n; priced++; } }
     el.innerHTML = `<div class="summary slog"><div class="slh"><b>Aggiunte in questa sessione: ${scanLog.length}</b>${priced ? `<span class="muted small">≈ ${fmtEUR(val)} trend Cardmarket</span>` : ''}</div>
-      <div class="slrows">${groups.map((g) => { const c = cards[g.id] || (coll[g.id] ? { id: g.id, ...coll[g.id] } : { id: g.id }); const cm = cards[g.id] && pickCM(cards[g.id].cm);
+      <div class="slrows">${groups.map((g) => { const c = cards[g.id] || (coll[g.id] ? { id: g.id, ...coll[g.id] } : { id: g.id }); const cm = cards[g.id] && pickCM(cards[g.id].cm, cards[g.id].variants);
         return `<div class="row" data-id="${esc(g.id)}">${img(c, 'low', g.id)}<div class="t"><b>${esc(c.name || g.id)}</b><span class="muted small">${esc(c.setName || g.id)}${c.localId ? ' #' + esc(c.localId) : ''} · ×${g.n}</span></div><div class="p"><b>${cm ? fmtEUR(cm.price) : '—'}</b><button class="unq" data-un="${esc(g.id)}" aria-label="Togli una copia di ${esc(c.name || g.id)}">−</button></div></div>`; }).join('')}</div>
       <div class="qacts">${nextBtn()}<button class="btn sec small" id="undo">Annulla l’ultima</button></div></div>`;
     bindNext(el);

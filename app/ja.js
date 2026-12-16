@@ -30,10 +30,12 @@
     // Lista dei set per l'app: dal più vecchio al più nuovo, senza i doppioni e i set cinesi di TCGdex, con quelli che TCGdex non ha
     function setList(list) {
       const all = new Map((Array.isArray(list) ? list : []).filter((s) => s && s.id && !HIDDEN.has(s.id)).map((s) => [s.id, s]));
+      for (const id of Object.keys(SETS)) if (!all.has(id) && !HIDDEN.has(id)) all.set(id, null);
       for (const id of Object.keys(EXTRA)) if (!all.has(id)) all.set(id, null);
       return [...all].map(([id, s]) => {
         const info = SETS[id] || {}, n = info.n || 0, cc = (s && s.cardCount) || {}, nameJa = (s && s.name) || '';
-        return { id: tag(id), name: info.en || nameJa || id, nameJa, releaseDate: info.date || '', cardCount: { total: Math.max(cc.total || 0, n), official: cc.official || n }, empty: !n && EMPTY.has(id) };
+        const hasTcg = (cc.total || 0) > 0, hasExtra = (EXTRA[id] || []).length > 0;
+        return { id: tag(id), name: info.en || nameJa || id, nameJa, releaseDate: info.date || '', cardCount: { total: Math.max(cc.total || 0, n), official: cc.official || info.off || n }, empty: !hasTcg && !hasExtra };
       }).sort((a, b) => (a.releaseDate || '9999').localeCompare(b.releaseDate || '9999') || a.id.localeCompare(b.id));
     }
     const card = (id, localId, name, image, en) => { const c = { id: tag(id), localId: String(localId), name: name || '' }; return { ...c, en: en || latin(c), image: image || null }; };

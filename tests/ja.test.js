@@ -11,4 +11,53 @@ t('carte di un set', () => { const r = J.setCards('ja:SV2a', { cards: [{ id: 'SV
   const x = J.setCards('XY2', { cards: [] }).cards; assert(x.length >= 80 && x[0].id === 'ja:XY2-001' && x[0].en === 'Caterpie' && x[0].extra); assert.strictEqual(new Set(x.map((c) => c.id)).size, x.length); assert.deepStrictEqual(J.setCards(null).cards, []); });
 t('carta aggiunta', () => { assert.strictEqual(J.extraCard('ja:XY2-1').en, 'Caterpie'); assert.strictEqual(J.extraCard('ja:NO-1'), null); assert.strictEqual(J.extraCard(null), null); });
 t('immagini', () => { assert.deepStrictEqual(J.images({ id: 'ja:BW1a-005', image: null }, 'low'), ['https://limitlesstcg.nyc3.cdn.digitaloceanspaces.com/tpc/BW1b/BW1b_5_R_JP_SM.png', 'https://images.scrydex.com/pokemon/bw1a_ja-5/medium']); assert(/\/SV2a\/025\/high\.webp$/.test(J.images({ id: 'ja:SV2a-025', image: 'https://assets.tcgdex.net/ja/SV/SV2a/025' }, 'high')[0])); assert.deepStrictEqual(J.images(null, 'low'), []); assert.deepStrictEqual(J.images({ id: 'boh' }, 'low'), []); });
+t('Bulbapedia: S6a completo e 095 Umbreon VMAX', () => {
+  const r = J.setCards('ja:S6a', null), c = r.cards.find((x) => x.localId === '095');
+  assert(r.cards.length >= 101, 'carte S6a: ' + r.cards.length);
+  assert(c && c.en === 'Umbreon VMAX', '095: ' + JSON.stringify(c));
+  const s = J.setList([]).find((x) => x.id === 'ja:S6a');
+  assert.strictEqual(s.cardCount.official, 69, 'totale stampato dall’indice Bulbapedia');
+});
+t('Bulbapedia: DP1 ha il totale ma nessun elenco inglese', () => {
+  const s = J.setList([]).find((x) => x.id === 'ja:DP1'); assert(s && s.cardCount.total > 0 && s.cardCount.official > 0, JSON.stringify(s));
+  const cards = J.setCards('ja:DP1', null).cards;
+  assert(!cards.some((c) => /Dialga|Dusknoir/.test(c.en)), 'nessuna carta del set inglese in DP1');
+});
+t('Bulbapedia: promo SV-P e M-P complete', () => {
+  for (const id of ['SV-P', 'M-P']) {
+    const info = D.sets[id] || {}, cards = J.setCards('ja:' + id, null).cards;
+    assert(cards.length > 0, id);
+    if (info.n) assert(cards.length >= info.n, id + ': ' + cards.length + ' < ' + info.n);
+  }
+});
+t('Bulbapedia: nessun doppione (anche 1 vs 001) e ogni set ha nome e data', () => {
+  for (const s of J.setList([])) {
+    assert(s.name && s.releaseDate, s.id + ' senza nome/data');
+    const ids = J.setCards(s.id, null).cards.map((c) => c.id);
+    assert.strictEqual(new Set(ids).size, ids.length, s.id + ' doppioni');
+    const nums = J.setCards(s.id, null).cards.map((c) => String(c.localId).replace(/^0+(?=\d)/, ''));
+    assert.strictEqual(new Set(nums).size, nums.length, s.id + ' doppioni per numero');
+  }
+});
+t('empty coerente con le righe extra', () => {
+  for (const s of J.setList([])) {
+    const id = s.id.replace(/^ja:/, '');
+    if ((D.extra[id] || []).length) assert.strictEqual(s.empty, false, id);
+  }
+  assert.strictEqual(J.setList([]).find((x) => x.id === 'ja:DP1').empty, true);
+});
+t('elenco TCGdex reale: set vuoti e doppioni BP', () => {
+  const crypto = require('crypto'), os = require('os'), path = require('path'), fs = require('fs');
+  const f = path.join(os.tmpdir(), 'pokeprice-ja-cache', crypto.createHash('sha1').update('https://api.tcgdex.net/v2/ja/sets').digest('hex') + '.json');
+  if (!fs.existsSync(f)) { console.log('SKIP: cache di /v2/ja/sets non presente'); n++; return; }
+  const list = JSON.parse(fs.readFileSync(f, 'utf8')), by = new Map(list.map((s) => [s.id, s]));
+  const L = J.setList(list), norm = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+  for (const s of L) {
+    const id = s.id.replace(/^ja:/, ''), cc = by.get(id) || {}, hasTcg = (cc.cardCount && cc.cardCount.total) > 0, hasExtra = (D.extra[id] || []).length > 0;
+    assert.strictEqual(s.empty, !(hasTcg || hasExtra), id + ' empty=' + s.empty);
+    const parts = String((D.sets[id] || {}).bp || '').split('/').map(norm);
+    if (parts.length > 1 && /^BP/.test(id)) assert(!parts.every((p) => L.some((o) => o.id !== s.id && norm(o.name) === p)), id + ' doppione');
+  }
+  assert.strictEqual(L.find((x) => x.id === 'ja:DP1').empty, true);
+});
 console.log('OK', n, 'prove sulle carte giapponesi');
